@@ -64,3 +64,7 @@ implementation changes authorized by Zorya. No physical Windows verification or 
 Complete mandatory release audit, exact-main CI/security/RC/provenance, version/notes
 and real browser scenario evidence before publishing. Container has git but no Cargo,
 rustc or Windows runtime; use the existing GitHub Actions for verification.
+
+## 2026-12-04 — native chrome integrated; root-scroll candidate
+- Protected signed main `94530cdebe79534809fb7c20b4e0cc8ee49b3b1e`, tree `587f1522c61b1c471863c59cc42557abc0e4e86c`. #207 MERGED, branch retired; exact head 12/12 checks PASS, RC 26/26 steps PASS. Exact-main CI 47338128604, RC 47338128438, Security 47338128483, CodeQL 47338128477 pending at branch creation. Rarog pin unchanged.
+- Active branch `product/preview-root-scroll`: vertical wheel root scroll through public Rarog View::scroll_root_by, bounded one-slot coalescing, presented document authority and geometry checks, exact live revalidation, portable stale-document regression and extended native address smoke. No DOM events, links/forms, nested scrolling, horizontal wheel, Clipboard, IME or physical Windows support claimed. Verify full exact-head matrix, then integrate only if green. No Rarog changes.

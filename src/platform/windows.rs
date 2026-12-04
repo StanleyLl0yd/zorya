@@ -6,8 +6,9 @@ use crate::async_lifecycle::{
 };
 use crate::branding::application_icon;
 use crate::engine::{
-    EngineFrameCause, EngineFrameRequest, EngineHost, EngineInternalPage, EngineNavigationPoll,
-    EngineNavigationRequest, Viewport,
+    EngineCommittedDocumentAuthority, EngineFrameCause, EngineFrameRequest, EngineHost,
+    EngineInternalPage, EngineNavigationPoll, EngineNavigationRequest, MAX_ROOT_SCROLL_DELTA,
+    Viewport,
 };
 use crate::{
     BrowserApp, BrowserCommand, BrowserCommandEffect, BrowserNavigationCommit, BrowserWindowId,
@@ -41,13 +42,17 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::window::{Icon, Theme, Window, WindowId};
 
 const START_LOCATION: &str = EngineInternalPage::Start.display_location();
-const HTTP_SMOKE_BODY: &str = "<main>Zorya real HTTP navigation</main>";
+const HTTP_SMOKE_BODY: &str = concat!(
+    "<main>Zorya real HTTP navigation</main>",
+    "<div style=\"height:900px;background:#ff0000\"></div>",
+    "<div style=\"height:900px;background:#0000ff\"></div>"
+);
 const NAVIGATION_POLL_INTERVAL: Duration = Duration::from_millis(5);
 const PRODUCT_DATA_DIRECTORY: &str = "Zorya";
 const PROFILES_DIRECTORY: &str = "Profiles";
@@ -419,6 +424,7 @@ enum WorkerCommand {
         target: AsyncTarget,
         permit: PresentationFramePermit,
         chrome: Box<ChromeFrame>,
+        scroll: Option<PendingScroll>,
     },
     ReplaceSurface {
         target: AsyncTarget,
@@ -437,8 +443,14 @@ enum WorkerCommand {
     },
 }
 
+#[derive(Clone, Copy)]
+struct PresentedFrame {
+    document: Option<EngineCommittedDocumentAuthority>,
+    scroll_changed: bool,
+}
+
 enum FrameOutcome {
-    Presented,
+    Presented(PresentedFrame),
     SurfaceRecoveryNeeded(String),
 }
 
@@ -492,11 +504,13 @@ impl WorkerHandle {
         target: AsyncTarget,
         permit: PresentationFramePermit,
         chrome: ChromeFrame,
+        scroll: Option<PendingScroll>,
     ) -> Result<(), String> {
         self.send(WorkerCommand::Render {
             target,
             permit,
             chrome: Box::new(chrome),
+            scroll,
         })
     }
 
@@ -599,6 +613,31 @@ struct PendingChromeAction {
     action: ChromeAction,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ScrollContext {
+    profile: ProfileId,
+    generation: PresentationGeneration,
+    layout: ChromeLayout,
+    document: EngineCommittedDocumentAuthority,
+}
+
+impl ScrollContext {
+    fn matches(self, frame: &ChromeFrame) -> bool {
+        self.profile == frame.profile
+            && self.generation == frame.generation
+            && self.layout == frame.layout
+            && self.document.tab() == frame.tab
+            && !frame.loading
+            && !frame.editing
+    }
+}
+
+#[derive(Clone, Copy)]
+struct PendingScroll {
+    context: ScrollContext,
+    delta_y: f32,
+}
+
 struct NativeShell {
     browser: BrowserApp,
     browser_window: BrowserWindowId,
@@ -636,6 +675,9 @@ struct NativeShell {
     pending_chrome_action: Option<PendingChromeAction>,
     pending_chrome_frame: Option<ChromeFrame>,
     presented_chrome: Option<ChromeFrame>,
+    presented_document: Option<EngineCommittedDocumentAuthority>,
+    pending_scroll: Option<PendingScroll>,
+    scroll_smoke_pending: bool,
     initial_navigation: Option<NavigationId>,
     restored_reload_pending: bool,
     pending_navigation_cancel: Option<WorkerNavigationTarget>,
@@ -721,6 +763,9 @@ impl NativeShell {
             pending_chrome_action: None,
             pending_chrome_frame: None,
             presented_chrome: None,
+            presented_document: None,
+            pending_scroll: None,
+            scroll_smoke_pending: false,
             initial_navigation: Some(initial_navigation),
             restored_reload_pending: false,
             pending_navigation_cancel: None,
@@ -830,6 +875,8 @@ impl NativeShell {
         self.pending_chrome_action = None;
         self.pending_chrome_frame = None;
         self.presented_chrome = None;
+        self.presented_document = None;
+        self.pending_scroll = None;
         self.browser = browser;
         self.browser_window = browser_window;
         self.tab = tab;
@@ -1465,6 +1512,8 @@ impl NativeShell {
         self.pending_surface.invalidate();
         self.pending_chrome_frame = None;
         self.presented_chrome = None;
+        self.presented_document = None;
+        self.pending_scroll = None;
         self.address_cursor = None;
         self.pending_chrome_action = None;
 
@@ -2713,6 +2762,8 @@ impl NativeShell {
         start: NavigationStart,
     ) -> Result<NavigationId, String> {
         let navigation = start.intent().id();
+        self.pending_scroll = None;
+        self.presented_document = None;
         if self.profile_transition_in_progress() || self.pending_navigation_dispatch.is_some() {
             let _ = self.browser.fail_navigation(
                 self.browser_window,
@@ -2899,11 +2950,17 @@ impl NativeShell {
             .begin(target)
             .map_err(|error| error.to_string())?;
 
+        let scroll = self.pending_scroll.take().filter(|scroll| {
+            matches!(permit, PresentationFramePermit::Current(_))
+                && scroll.context.matches(&chrome)
+                && self.presented_document == Some(scroll.context.document)
+                && !self.pending_navigation_targets.contains_key(&chrome.tab)
+        });
         let render_result = self
             .worker
             .as_ref()
             .ok_or_else(|| "render worker is unavailable".to_string())
-            .and_then(|worker| worker.render(target, permit, chrome.clone()));
+            .and_then(|worker| worker.render(target, permit, chrome.clone(), scroll));
         if let Err(error) = render_result {
             self.pending_frame.complete_if_current(target);
             return Err(error);
@@ -2928,6 +2985,8 @@ impl NativeShell {
         self.cancel_address_edit()?;
         self.pending_chrome_action = None;
         self.presented_chrome = None;
+        self.presented_document = None;
+        self.pending_scroll = None;
         let window = self
             .window
             .as_ref()
@@ -3439,6 +3498,7 @@ impl NativeShell {
         if self.chrome_context().is_none() {
             return Ok(());
         }
+        self.pending_scroll = None;
         let tab = self
             .browser
             .begin_address_bar_edit(self.browser_window)
@@ -3668,6 +3728,67 @@ impl NativeShell {
             self.cancel_address_edit()?;
         }
         Ok(())
+    }
+
+    fn queue_web_scroll(&mut self, delta_y: f32) -> bool {
+        if !delta_y.is_finite()
+            || delta_y == 0.0
+            || self.address_cursor.is_some()
+            || self.pending_chrome_action.is_some()
+            || self.pending_navigation_targets.contains_key(&self.tab)
+            || !self.modifiers.is_empty()
+        {
+            return false;
+        }
+        let Some((x, y)) = self.cursor_position else {
+            return false;
+        };
+        let Some(frame) = &self.presented_chrome else {
+            return false;
+        };
+        let Some(document) = self.presented_document else {
+            return false;
+        };
+        let context = ScrollContext {
+            profile: frame.profile,
+            generation: frame.generation,
+            layout: frame.layout,
+            document,
+        };
+        if !context.matches(frame)
+            || self.chrome_context() != Some((frame.profile, frame.tab, frame.generation))
+            || self.current_chrome_layout() != Some(frame.layout)
+            || !frame.layout.contains_content(x, y)
+        {
+            return false;
+        }
+        let previous = self
+            .pending_scroll
+            .filter(|pending| pending.context == context)
+            .map_or(0.0, |pending| pending.delta_y);
+        self.pending_scroll = Some(PendingScroll {
+            context,
+            delta_y: (previous + delta_y.clamp(-MAX_ROOT_SCROLL_DELTA, MAX_ROOT_SCROLL_DELTA))
+                .clamp(-MAX_ROOT_SCROLL_DELTA, MAX_ROOT_SCROLL_DELTA),
+        });
+        self.redraw_chrome();
+        true
+    }
+
+    fn handle_web_wheel(&mut self, delta: MouseScrollDelta) {
+        let scale = self.window.as_ref().map_or(1.0, |window| window.scale_factor());
+        let pixels = match delta {
+            MouseScrollDelta::LineDelta(_, y) => -f64::from(y) * 40.0 * scale,
+            MouseScrollDelta::PixelDelta(position) => -position.y,
+        };
+        if pixels.is_finite() {
+            self.queue_web_scroll(
+                pixels.clamp(
+                    -f64::from(MAX_ROOT_SCROLL_DELTA),
+                    f64::from(MAX_ROOT_SCROLL_DELTA),
+                ) as f32,
+            );
+        }
     }
 
     fn start_address_navigation_smoke(
@@ -4278,7 +4399,7 @@ impl NativeShell {
                 }
 
                 match result {
-                    Ok(FrameOutcome::Presented) => {
+                    Ok(FrameOutcome::Presented(info)) => {
                         let mut completed_target = false;
                         if let PresentationFramePermit::Target(target_permit) = permit {
                             match self.presentation.present_target_frame(target_permit) {
@@ -4321,6 +4442,7 @@ impl NativeShell {
                             && self.active_profile_id().ok() == Some(chrome.profile)
                         {
                             self.presented_chrome = Some(chrome);
+                            self.presented_document = info.document;
                         }
 
                         if completed_target {
@@ -4389,7 +4511,13 @@ impl NativeShell {
                             RunMode::ExitAfterRealHttpNavigation
                                 | RunMode::ExitAfterAddressNavigation
                         ) {
-                            if self.http_smoke_frame == Some(target) {
+                            if self.scroll_smoke_pending {
+                                if !info.scroll_changed {
+                                    self.fail(event_loop, "native Web root scroll did not move the document");
+                                    return;
+                                }
+                                self.shutdown(event_loop);
+                            } else if self.http_smoke_frame == Some(target) {
                                 if self.run_mode == RunMode::ExitAfterAddressNavigation
                                     && !self.presented_chrome.as_ref().is_some_and(|frame| {
                                         !frame.editing
@@ -4401,7 +4529,27 @@ impl NativeShell {
                                     self.fail(event_loop, "address smoke did not present the committed fixture address");
                                     return;
                                 }
-                                self.shutdown(event_loop);
+                                if self.run_mode == RunMode::ExitAfterAddressNavigation {
+                                    let Some(frame) = &self.presented_chrome else {
+                                        self.fail(event_loop, "scroll smoke has no presented frame");
+                                        return;
+                                    };
+                                    self.cursor_position = Some((
+                                        20.0,
+                                        f64::from(frame.layout.header_height() + 20),
+                                    ));
+                                    self.handle_web_wheel(MouseScrollDelta::LineDelta(0.0, -3.0));
+                                    if self.pending_scroll.is_none() {
+                                        self.fail(event_loop, "scroll smoke could not route Web wheel");
+                                        return;
+                                    }
+                                    self.scroll_smoke_pending = true;
+                                    if let Err(error) = self.start_frame() {
+                                        self.fail(event_loop, error);
+                                    }
+                                } else {
+                                    self.shutdown(event_loop);
+                                }
                             } else if self.run_mode == RunMode::ExitAfterAddressNavigation
                                 && !self.http_smoke_committed
                                 && self.startup_navigation.is_none()
@@ -4578,6 +4726,8 @@ impl NativeShell {
                         }
                     }
                     Ok(FrameOutcome::SurfaceRecoveryNeeded(error)) => {
+                        self.pending_scroll = None;
+                        self.presented_document = None;
                         self.needs_redraw = true;
                         if let Err(recovery) = self.start_surface_recovery(permit) {
                             self.fail(
@@ -4725,6 +4875,8 @@ impl NativeShell {
         self.pending_surface.invalidate();
         self.pending_chrome_frame = None;
         self.presented_chrome = None;
+        self.presented_document = None;
+        self.pending_scroll = None;
         self.pending_chrome_action = None;
         self.address_cursor = None;
         self.pending_profile_session_reset.invalidate();
@@ -4917,13 +5069,17 @@ impl ApplicationHandler<WorkerEvent> for NativeShell {
                     self.fail(event_loop, error);
                 }
             }
+            WindowEvent::MouseWheel { delta, .. } => self.handle_web_wheel(delta),
             WindowEvent::Focused(false) => {
+                self.pending_scroll = None;
                 if let Err(error) = self.cancel_address_edit() {
                     self.fail(event_loop, error);
                 }
             }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 self.presented_chrome = None;
+                self.presented_document = None;
+                self.pending_scroll = None;
                 self.needs_redraw = true;
                 if self.worker_ready
                     && !self.pending_frame.is_pending()
@@ -5034,8 +5190,9 @@ fn render_worker_main(
                     target,
                     permit,
                     chrome,
+                    scroll,
                 } => {
-                    let result = worker.render(target, permit, &chrome);
+                    let result = worker.render(target, permit, &chrome, scroll);
                     if proxy
                         .send_event(WorkerEvent::FrameFinished {
                             target,
@@ -5451,6 +5608,7 @@ impl RenderWorker {
         target: AsyncTarget,
         permit: PresentationFramePermit,
         chrome: &ChromeFrame,
+        scroll: Option<PendingScroll>,
     ) -> Result<FrameOutcome, String> {
         self.ensure_active()?;
         self.validate_new_request(target)?;
@@ -5459,11 +5617,28 @@ impl RenderWorker {
             return Err("render worker received chrome for a different presentation".into());
         }
         let viewport = Viewport::new(chrome.layout.width, chrome.layout.content_height());
-        let origin = if let Some(source) = self
+        let source = self
             .engine
             .committed_document_source(self.tab)
-            .map_err(|error| error.to_string())?
+            .map_err(|error| error.to_string())?;
+        let document = source.as_ref().map(|source| source.authority());
+        let scroll_changed = if let Some(scroll) = scroll
+            && matches!(permit, PresentationFramePermit::Current(_))
+            && scroll.context.matches(chrome)
+            && document == Some(scroll.context.document)
+            && self.last_viewport == Some(viewport)
         {
+            self.engine
+                .scroll_root_for_document(self.tab, scroll.context.document, scroll.delta_y)
+                .map_err(|error| format!("Rarog root scroll failed: {error}"))?
+        } else {
+            false
+        };
+        let info = PresentedFrame {
+            document,
+            scroll_changed,
+        };
+        let origin = if let Some(source) = source {
             source.origin().ascii_serialization()
         } else if self
             .engine
@@ -5500,7 +5675,7 @@ impl RenderWorker {
             .map_err(|error| format!("failed to begin Rarog frame: {error}"))?;
 
         let outcome = match request {
-            Some(request) => self.render_engine_frame(request, viewport, chrome, &origin)?,
+            Some(request) => self.render_engine_frame(request, viewport, chrome, &origin, info)?,
             None if self.cancellation.is_cancelled() => {
                 return Err("render worker was cancelled before presentation".into());
             }
@@ -5510,7 +5685,7 @@ impl RenderWorker {
                 .expect("content checked before frame scheduling")
                 .present_retained(self.gpu.as_ref(), chrome, &origin)
             {
-                Ok(()) => FrameOutcome::Presented,
+                Ok(()) => FrameOutcome::Presented(info),
                 Err(PresentationError::Surface(error)) => {
                     FrameOutcome::SurfaceRecoveryNeeded(error)
                 }
@@ -5518,7 +5693,7 @@ impl RenderWorker {
             },
         };
 
-        if matches!(&outcome, FrameOutcome::Presented) {
+        if matches!(&outcome, FrameOutcome::Presented(_)) {
             self.last_viewport = Some(viewport);
         }
         Ok(outcome)
@@ -5530,6 +5705,7 @@ impl RenderWorker {
         viewport: Viewport,
         chrome: &ChromeFrame,
         origin: &str,
+        info: PresentedFrame,
     ) -> Result<FrameOutcome, String> {
         let cancellation = self.cancellation.clone();
         let presentation = {
@@ -5561,7 +5737,7 @@ impl RenderWorker {
                 self.engine
                     .complete_frame(request)
                     .map_err(|error| format!("failed to complete Rarog frame request: {error}"))?;
-                Ok(FrameOutcome::Presented)
+                Ok(FrameOutcome::Presented(info))
             }
             Err(error) => {
                 if let Err(discard) = self.engine.discard_frame(request) {

@@ -24,6 +24,9 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[cfg(any(target_os = "windows", test))]
+pub(crate) const MAX_ROOT_SCROLL_DELTA: f32 = 4096.0;
+
 static NEXT_ENGINE_HOST_INSTANCE: AtomicU64 = AtomicU64::new(1);
 const START_INTERNAL_PAGE_SOURCE: &str = include_str!("../assets/z1-start.html");
 
@@ -1348,6 +1351,33 @@ impl EngineHost {
         Ok(true)
     }
 
+    #[cfg(any(target_os = "windows", test))]
+    pub(crate) fn scroll_root_for_document(
+        &mut self,
+        tab: TabId,
+        expected: EngineCommittedDocumentAuthority,
+        delta_y: f32,
+    ) -> Result<bool, EngineHostError> {
+        if expected.tab() != tab
+            || !delta_y.is_finite()
+            || delta_y == 0.0
+            || delta_y.abs() > MAX_ROOT_SCROLL_DELTA
+            || !self.has_view(tab)
+            || self.committed_document_authority(tab)? != Some(expected)
+        {
+            return Ok(false);
+        }
+        let hosted = self.view_mut(tab)?;
+        if hosted.pending_navigation.is_some() || hosted.view.root_scroll_node().is_none() {
+            return Ok(false);
+        }
+        let delta = hosted.view.scroll_root_by(rarog_types::Point {
+            x: 0.0,
+            y: delta_y,
+        })?;
+        Ok(delta.changed())
+    }
+
     pub fn request_frame(
         &mut self,
         tab: TabId,
@@ -1830,7 +1860,11 @@ mod tests {
                 Some(request.url().clone()),
                 200,
                 headers,
-                b"<main>Zorya HTTP</main>".to_vec(),
+                if request.url().as_str().ends_with("/scroll") {
+                    b"<div style=\"height:40px;background:#ff0000\"></div><div style=\"height:100px;background:#0000ff\"></div>".to_vec()
+                } else {
+                    b"<main>Zorya HTTP</main>".to_vec()
+                },
                 request.max_response_body_bytes(),
             )
             .map(NetworkPoll::Complete)
@@ -1853,6 +1887,54 @@ mod tests {
         let network = FixtureNetwork::new(fail_on_poll, false, Arc::clone(&stats));
         let host = EngineHost::with_network(Some(Box::new(network))).expect("engine host");
         (host, stats)
+    }
+
+    #[test]
+    fn root_scroll_is_bound_to_the_exact_committed_document() {
+        let tab = initial_tab();
+        let (mut host, _) = engine_host_with_fixture(None);
+        host.create_view(tab).unwrap();
+        let first = host
+            .begin_navigation(tab, "https://same.example/scroll")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            host.poll_navigation(first).unwrap(),
+            EngineNavigationPoll::Committed { .. }
+        ));
+        let authority = host.committed_document_authority(tab).unwrap().unwrap();
+        assert!(!host.scroll_root_for_document(tab, authority, 20.0).unwrap());
+
+        let initial = host.begin_frame(tab).unwrap().unwrap();
+        host.render_frame(initial, Viewport::new(100, 80)).unwrap();
+        host.complete_frame(initial).unwrap();
+        for delta in [f32::NAN, f32::INFINITY, 0.0, MAX_ROOT_SCROLL_DELTA + 1.0] {
+            assert!(!host.scroll_root_for_document(tab, authority, delta).unwrap());
+        }
+        assert!(host.scroll_root_for_document(tab, authority, 50.0).unwrap());
+        let next = host.begin_frame(tab).unwrap().unwrap();
+        let frame = host.render_frame(next, Viewport::new(100, 80)).unwrap();
+        assert_eq!(frame.inner.viewport_translation.y, -50.0);
+        host.complete_frame(next).unwrap();
+
+        let replacement = host
+            .begin_navigation(tab, "https://same.example/scroll")
+            .unwrap()
+            .unwrap();
+        assert!(!host.scroll_root_for_document(tab, authority, -20.0).unwrap());
+        assert!(matches!(
+            host.poll_navigation(replacement).unwrap(),
+            EngineNavigationPoll::Committed { .. }
+        ));
+        let current = host.committed_document_authority(tab).unwrap().unwrap();
+        assert_ne!(current, authority);
+        assert!(!host.scroll_root_for_document(tab, authority, 20.0).unwrap());
+        let frame = host.begin_frame(tab).unwrap().unwrap();
+        host.render_frame(frame, Viewport::new(100, 80)).unwrap();
+        host.complete_frame(frame).unwrap();
+        assert!(host.scroll_root_for_document(tab, current, 20.0).unwrap());
+        assert!(host.close_view(tab).unwrap());
+        assert!(!host.scroll_root_for_document(tab, current, 20.0).unwrap());
     }
 
     #[test]

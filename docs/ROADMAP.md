@@ -19,7 +19,7 @@ experimental Windows 10/11 browsing workflow within a declared supported scope:
 - Real document navigation: explicit launch URL, visible editable address bar, visible tab strip,
   usable new/select/close tabs, back/forward/reload/stop, loading/error state.
 - Connect existing profile/session/history/bookmark functionality to native user controls.
-- Use only reviewed Rarog interfaces for real Web input, links, scrolling, forms and resources.
+- Use only reviewed Rarog interfaces for real Web input, links, scrolling, forms and resources. The current slice wires vertical root scrolling through the pinned public View contract; nested scrolling and general input remain separate.
   Unsupported engine-dependent operations remain explicitly unavailable. Verify actual supported
   behavior with native fixtures and representative Web scenarios.
 - Release only from a green exact main, with the established provenance, digest, license,

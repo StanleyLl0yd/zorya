@@ -68,6 +68,15 @@ impl ChromeLayout {
         self.width / self.scale
     }
 
+    pub(crate) fn contains_content(self, x: f64, y: f64) -> bool {
+        x.is_finite()
+            && y.is_finite()
+            && x >= 0.0
+            && x < f64::from(self.width)
+            && y >= f64::from(self.header_height())
+            && y < f64::from(self.height)
+    }
+
     fn point(self, x: f64, y: f64) -> Option<(u32, u32)> {
         if !x.is_finite()
             || !y.is_finite()
@@ -403,6 +412,10 @@ mod tests {
                     .point(20.0, f64::from(layout.header_height()))
                     .is_none()
             );
+            assert!(layout.contains_content(20.0, f64::from(layout.header_height())));
+            assert!(!layout.contains_content(20.0, f64::from(layout.header_height() - 1)));
+            assert!(!layout.contains_content(20.0, f64::from(layout.height)));
+            assert!(!layout.contains_content(f64::NAN, 200.0));
             assert!(layout.point(-1.0, 0.0).is_none());
             assert!(layout.point(f64::NAN, 0.0).is_none());
         }
