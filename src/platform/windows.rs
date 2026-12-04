@@ -3559,41 +3559,12 @@ impl NativeShell {
         if self.library != Some(selection) || self.active_profile_id()? != profile {
             return Ok(());
         }
-        let runtime = &self.profile_runtime;
-        let location = match id {
-            LibraryEntryId::Visit(id) if selection.kind == LibraryKind::History => {
-                if runtime
-                    .browsing_history_mutation_revision(profile)
-                    .map_err(|error| error.to_string())?
-                    != revision
-                {
-                    return Ok(());
-                }
-                runtime
-                    .active_browsing_history(profile)
-                    .map_err(|error| error.to_string())?
-                    .visits()
-                    .iter()
-                    .find(|visit| visit.id() == id)
-                    .map(|visit| visit.location())
-            }
-            LibraryEntryId::Bookmark(id) if selection.kind == LibraryKind::Bookmarks => {
-                if runtime
-                    .bookmarks_mutation_revision(profile)
-                    .map_err(|error| error.to_string())?
-                    != revision
-                {
-                    return Ok(());
-                }
-                runtime
-                    .active_bookmarks(profile)
-                    .map_err(|error| error.to_string())?
-                    .bookmark(id)
-                    .map(|bookmark| bookmark.location())
-            }
-            _ => None,
+        let action = ChromeAction::OpenLibraryItem {
+            selection,
+            id,
+            revision,
         };
-        let Some(location) = location.and_then(|location| crate::validate_startup_location(location).ok()) else {
+        let Some(location) = self.library_chrome()?.resolve(action) else {
             return Ok(());
         };
         self.library = None;

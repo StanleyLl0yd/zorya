@@ -356,6 +356,14 @@ impl LibraryChrome {
         result.can_next = offset.saturating_add(LIBRARY_ROWS) < count;
         result
     }
+
+    pub(crate) fn resolve(&self, action: ChromeAction) -> Option<String> {
+        let entry = self
+            .entries
+            .iter()
+            .find(|entry| entry.enabled && entry.action == action)?;
+        crate::validate_startup_location(&entry.location).ok()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -630,11 +638,31 @@ mod tests {
                 revision: 7,
             }
         );
+        let first = library.entries[0].action;
+        assert_eq!(
+            library.resolve(first).as_deref(),
+            Some("https://example.test/4")
+        );
+        let stale = ChromeAction::OpenLibraryItem {
+            selection,
+            id: LibraryEntryId::Visit(history.visits()[4].id()),
+            revision: 6,
+        };
+        assert_eq!(library.resolve(stale), None);
         let selection = LibrarySelection { page: 1, ..selection };
         let library = LibraryChrome::new(window, Some(selection), (&history, 7), (&bookmarks, 9));
+        assert_eq!(library.resolve(first), None);
         assert_eq!(library.entries.len(), 2);
         assert!(library.can_previous);
         assert!(!library.can_next);
+
+        history.record_visit(5, "about:blank").unwrap();
+        let selection = LibrarySelection { page: 0, ..selection };
+        let library = LibraryChrome::new(window, Some(selection), (&history, 8), (&bookmarks, 9));
+        assert!(!library.entries[0].enabled);
+        assert_eq!(library.resolve(library.entries[0].action), None);
+        assert_eq!(library.resolve(first), None);
+
         let layout = ChromeLayout::new(1100, 760, 1.0).unwrap().with_library(true);
         assert_eq!(layout.header_height(), HEADER_HEIGHT + LIBRARY_HEIGHT);
         assert!(!layout.contains_content(10.0, f64::from(HEADER_HEIGHT)));

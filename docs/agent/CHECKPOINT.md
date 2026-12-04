@@ -12,8 +12,8 @@ Published v0.1.0 remains immutable. No Alpha or general Web compatibility claim.
   RC 47337099490 26/26 steps PASS; CI 47337099254, Security 47337099242,
   CodeQL 47337099310, Dependency Review 47337099284 PASS.
   Main tree identical to reviewed head; branch retired.
-- Exact-main push runs: CI 47338128604, RC 47338128438, Security 47338128483,
-  CodeQL 47338128477 pending at branch creation. Verify exact outcomes.
+- Exact-main push runs: CI 47338128604 PASS, RC 47338128438 PASS,
+  Security 47338128483 PASS, CodeQL 47338128477 PASS. All four exact-main workflows PASS.
 - #206 integrated secure Rarog pins and startup HTTP(S) navigation; previous signed
   main `9153bb12ec73bd3698ec03516e773932fba6579c` independently verified 4/4.
 - Rarog #356 merged signed `55da9d3478cb260614e8788573d4fb4e60b9f592`;
@@ -46,7 +46,12 @@ Three direct edges to already locked Windows packages; unchanged license invento
 Hosted debug/release/packaged address smoke passed. Physical Windows tests pending.
 
 ## Active next slice
-Branch `product/preview-root-scroll` from signed main above. Public pinned Rarog
+Branch `product/preview-root-scroll`, [#208](https://github.com/StanleyLl0yd/zorya/pull/208),
+corrected HEAD `ac07f88a8aa29d6e8c385f584ea4e181ff9fbc2f`, tree
+`0168764ccc1c460b0aad0686d98880c6c2089ea2`, from signed main above.
+Windows RC 47339855657 PASS (26/26 steps), Dependency Review 47339855612 PASS;
+CI 47339855654, Security 47339855649, CodeQL 47339855688 pending at checkpoint.
+Public pinned Rarog
 `View::scroll_root_by` supports vertical root scrolling without DOM input dispatch.
 Candidate binds bounded coalesced wheel movement to exact presented profile, tab,
 generation, viewport and Host-minted committed-document authority; revalidates live
@@ -67,11 +72,13 @@ rustc or Windows runtime; use the existing GitHub Actions for verification.
 
 
 ## Following product slice (draft, dependent on #208)
-Branch `product/preview-library` derives from #208 corrected source `ac07f88a8aa29d6e8c385f584ea4e181ff9fbc2f`.
+Branch `product/preview-library`, [#209](https://github.com/StanleyLl0yd/zorya/pull/209),
+derives from #208 corrected source `ac07f88a8aa29d6e8c385f584ea4e181ff9fbc2f`.
 Candidate adds native History and Bookmarks panels, three entries per page, stable
-entry ID + exact profile mutation revision revalidation, canonical HTTP(S) reopening,
+entry ID + exact profile mutation revision + current page revalidation, canonical HTTP(S) reopening,
 and Save/Remove on the exact presented committed remote document. Panels close on
-neutral handoffs and do not overlay Web content. Portable layout/paging regression and extended native address smoke exercise Save,
+neutral handoffs and do not overlay Web content. Windows unit layout/paging regression covers stale revisions, wrong page and unsupported
+locations; extended native address smoke exercises Save,
 bookmark reopening, history reopening and Remove through actual chrome hit tests;
 all exact-head checks remain required before integration. Keep #208 separate;
 retarget/reconcile after its protected squash, then verify exact candidate and review.
