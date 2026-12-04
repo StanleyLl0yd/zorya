@@ -121,3 +121,11 @@ Linux and MSRV PASS, Windows format failure job 145101304861. Corrected library 
 hunks from library (adapt row label to existing profile-aware entry.text), reconcile
 ancestry while retaining existing profile implementation. Fresh verification required.
 No physical Windows acceptance, Rarog change, privileged capability or release.
+
+## Profile selection reliability correction
+An identity-bound existing-profile preparation now requires persisted metadata; it never
+bootstraps a missing metadata record. Target data failures cancel the exact catalog
+selection and report Profile unavailable while retaining the active profile; ownership
+release failures and stale completions remain fatal. Added portable regressions for missing
+metadata (no recreation) and invalid target settings, including lock reacquisition and
+preservation of the active identity. Exact candidate verification pending.

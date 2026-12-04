@@ -13,6 +13,7 @@ use crate::profile_catalog::{
 use crate::profile_lock::{ProfileLock, ProfileLockError};
 use crate::profile_metadata::{
     ProfileDisplayName, ProfileMetadata, ProfileMetadataError, load_or_create_profile_metadata,
+    load_profile_metadata,
 };
 use crate::session_restore::{
     SessionRestoreError, SessionRestoreRecovery, SessionRestoreSnapshot, SessionRestoreStore,
@@ -303,12 +304,19 @@ impl PreparedProfile {
                 load_or_create_profile_storage_id(&lock)
                     .map_err(ProfilePreparationError::Identity)?
             };
-            let metadata = load_or_create_profile_metadata(
-                &lock,
-                storage_id,
-                bootstrap_profile_display_name(&intent.root),
-            )
-            .map_err(ProfilePreparationError::Metadata)?;
+            let metadata = if intent.expected_storage_id.is_some() {
+                lock.verify().map_err(ProfilePreparationError::Lock)?;
+                load_profile_metadata(lock.root(), storage_id)
+                    .map_err(ProfilePreparationError::Metadata)?
+                    .ok_or(ProfilePreparationError::Metadata(ProfileMetadataError::Missing))?
+            } else {
+                load_or_create_profile_metadata(
+                    &lock,
+                    storage_id,
+                    bootstrap_profile_display_name(&intent.root),
+                )
+                .map_err(ProfilePreparationError::Metadata)?
+            };
             let store = ProfileStore::open(intent.root.clone())
                 .map_err(ProfilePreparationError::Storage)?;
             let load = store
@@ -1836,6 +1844,81 @@ mod tests {
             .into_replaced_profile()
             .unwrap()
             .into_profile_lock()
+            .release()
+            .unwrap();
+    }
+
+    #[test]
+    fn catalog_selection_rejects_missing_metadata_without_bootstrap() {
+        let active_root = TempRoot::new();
+        let other_root = TempRoot::new();
+        let mut runtime = ProfileRuntime::new();
+        let active_id = load_profile(&mut runtime, active_root.path());
+        let initial = runtime
+            .begin_selection(other_root.path())
+            .unwrap()
+            .into_intent();
+        let other = prepared(&initial);
+        let storage_id = other.storage_id();
+        other.into_profile_lock().release().unwrap();
+        runtime.cancel_selection(initial.id()).unwrap();
+
+        let metadata_root = other_root
+            .path()
+            .join(crate::profile_metadata::PROFILE_METADATA_DIRECTORY_NAME);
+        fs::remove_dir_all(&metadata_root).unwrap();
+        let exact = runtime
+            .begin_selection_for_storage(other_root.path(), storage_id)
+            .unwrap()
+            .into_intent();
+        assert_eq!(
+            PreparedProfile::load(&exact).unwrap_err(),
+            ProfilePreparationError::Metadata(ProfileMetadataError::Missing)
+        );
+        assert!(!metadata_root.exists());
+        runtime.cancel_selection(exact.id()).unwrap();
+        assert_eq!(runtime.active_profile().unwrap().id(), active_id);
+        ProfileLock::acquire(other_root.path())
+            .unwrap()
+            .release()
+            .unwrap();
+    }
+
+    #[test]
+    fn catalog_selection_rejects_invalid_settings_without_replacing_active() {
+        let active_root = TempRoot::new();
+        let other_root = TempRoot::new();
+        let mut runtime = ProfileRuntime::new();
+        let active_id = load_profile(&mut runtime, active_root.path());
+        let initial = runtime
+            .begin_selection(other_root.path())
+            .unwrap()
+            .into_intent();
+        let other = prepared(&initial);
+        let storage_id = other.storage_id();
+        let lock = other.into_profile_lock();
+        let store = ProfileStore::open(other_root.path()).unwrap();
+        let mut raw = store.load_settings().unwrap().into_snapshot();
+        raw.set(COLOR_SCHEME_KEY, "sepia").unwrap();
+        store.save_settings(&lock, &raw).unwrap();
+        lock.release().unwrap();
+        runtime.cancel_selection(initial.id()).unwrap();
+
+        let exact = runtime
+            .begin_selection_for_storage(other_root.path(), storage_id)
+            .unwrap()
+            .into_intent();
+        assert_eq!(
+            PreparedProfile::load(&exact).unwrap_err(),
+            ProfilePreparationError::Settings(ProfileSettingsError::InvalidValue {
+                key: COLOR_SCHEME_KEY,
+                value: "sepia".to_owned(),
+            })
+        );
+        runtime.cancel_selection(exact.id()).unwrap();
+        assert_eq!(runtime.active_profile().unwrap().id(), active_id);
+        ProfileLock::acquire(other_root.path())
+            .unwrap()
             .release()
             .unwrap();
     }

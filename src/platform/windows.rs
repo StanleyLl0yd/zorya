@@ -2335,12 +2335,20 @@ impl NativeShell {
                     Ok(prepared) => *prepared,
                     Err(error) => {
                         let recoverable_catalog_failure = !self.shutdown_requested
+                            && self.profile_runtime.active_profile().is_some()
                             && self.profile_runtime.pending_selection().is_some_and(|intent| {
                                 intent.id() == selection && intent.expected_storage_id().is_some()
                             })
                             && matches!(
                                 &error,
                                 ProfilePreparationError::StorageIdentityMismatch { .. }
+                                    | ProfilePreparationError::Identity(_)
+                                    | ProfilePreparationError::Metadata(_)
+                                    | ProfilePreparationError::Storage(_)
+                                    | ProfilePreparationError::Settings(_)
+                                    | ProfilePreparationError::BrowsingHistory(_)
+                                    | ProfilePreparationError::Bookmarks(_)
+                                    | ProfilePreparationError::SessionRestore(_)
                                     | ProfilePreparationError::Lock(crate::ProfileLockError::Held { .. })
                                     | ProfilePreparationError::Lock(crate::ProfileLockError::Io {
                                         kind: io::ErrorKind::NotFound,
