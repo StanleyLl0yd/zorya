@@ -31,10 +31,7 @@ impl ChromeRect {
     }
 
     fn contains(self, x: u32, y: u32) -> bool {
-        x >= self.x
-            && y >= self.y
-            && x - self.x < self.width
-            && y - self.y < self.height
+        x >= self.x && y >= self.y && x - self.x < self.width && y - self.y < self.height
     }
 }
 
@@ -146,9 +143,7 @@ impl AddressCursor {
     }
 
     pub(crate) fn insert(&mut self, text: &mut String, input: &str) -> bool {
-        if input.is_empty()
-            || !input.bytes().all(|byte| (b' '..=b'~').contains(&byte))
-        {
+        if input.is_empty() || !input.bytes().all(|byte| (b' '..=b'~').contains(&byte)) {
             return false;
         }
         self.clamp(text);
@@ -173,11 +168,7 @@ impl AddressCursor {
             .char_indices()
             .next_back()
             .map_or(0, |(index, _)| index);
-        let next = self.caret
-            + text[self.caret..]
-                .chars()
-                .next()
-                .map_or(0, char::len_utf8);
+        let next = self.caret + text[self.caret..].chars().next().map_or(0, char::len_utf8);
         match key {
             AddressKey::SelectAll => {
                 self.selected = true;
@@ -276,12 +267,16 @@ impl ChromeFrame {
         let tab_space = width - 196;
         let capacity = (tab_space / 128).max(1) as usize;
         let count = capacity.min(tabs.len());
-        let start = active.saturating_sub(count.saturating_sub(1)).min(tabs.len() - count);
+        let start = active
+            .saturating_sub(count.saturating_sub(1))
+            .min(tabs.len() - count);
         let slot_width = tab_space / count as u32;
         for (index, item) in tabs[start..start + count].iter().enumerate() {
             let location = item.display_location().unwrap_or("New tab");
-            let label = location.strip_prefix("https://")
-                .or_else(|| location.strip_prefix("http://")).unwrap_or(location);
+            let label = location
+                .strip_prefix("https://")
+                .or_else(|| location.strip_prefix("http://"))
+                .unwrap_or(location);
             let label = clipped(label, slot_width.saturating_sub(12) as usize / CELL_WIDTH);
             add(
                 ChromeRect::new(66 + index as u32 * slot_width, 4, slot_width - 3, 26),
@@ -291,11 +286,19 @@ impl ChromeFrame {
                 item.committed_active(),
             );
         }
-        let cycle_enabled = tabs.len() > 1 && tabs.iter().all(|item| materialized_tabs.contains(&item.tab()));
+        let cycle_enabled = tabs.len() > 1
+            && tabs
+                .iter()
+                .all(|item| materialized_tabs.contains(&item.tab()));
         for (offset, action, label, enabled) in [
             (124, ChromeAction::PreviousTab, "<", cycle_enabled),
             (94, ChromeAction::NextTab, ">", cycle_enabled),
-            (64, ChromeAction::NewTab, "+", tabs.len() < crate::MAX_SESSION_TABS_PER_WINDOW),
+            (
+                64,
+                ChromeAction::NewTab,
+                "+",
+                tabs.len() < crate::MAX_SESSION_TABS_PER_WINDOW,
+            ),
             (34, ChromeAction::CloseTab, "x", true),
         ] {
             add(
@@ -390,8 +393,16 @@ mod tests {
         for scale in [1.0, 1.5, 2.0, 3.0] {
             let layout = ChromeLayout::new(1200, 800, scale).unwrap();
             assert_eq!(layout.header_height() + layout.content_height(), 800);
-            assert!(layout.point(20.0, f64::from(layout.header_height() - 1)).is_some());
-            assert!(layout.point(20.0, f64::from(layout.header_height())).is_none());
+            assert!(
+                layout
+                    .point(20.0, f64::from(layout.header_height() - 1))
+                    .is_some()
+            );
+            assert!(
+                layout
+                    .point(20.0, f64::from(layout.header_height()))
+                    .is_none()
+            );
             assert!(layout.point(-1.0, 0.0).is_none());
             assert!(layout.point(f64::NAN, 0.0).is_none());
         }
@@ -427,5 +438,4 @@ mod tests {
         assert_eq!(display_ascii("a\u{202e}b\n"), "a\\u{202e}b\\n");
         assert_eq!(clipped("https://example.test/", 11), "https://...");
     }
-
 }

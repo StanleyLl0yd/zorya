@@ -58,7 +58,10 @@ impl ChromeFont {
             }
             glyphs.push(pixels);
         }
-        if !glyphs[(b'A' - b' ') as usize].iter().any(|alpha| *alpha != 0) {
+        if !glyphs[(b'A' - b' ') as usize]
+            .iter()
+            .any(|alpha| *alpha != 0)
+        {
             return Err("browser chrome font produced an empty visible glyph".into());
         }
         Ok(Self { glyphs })
@@ -156,11 +159,19 @@ fn paint_header(frame: &ChromeFrame, font: &ChromeFont, origin: &str) -> HeaderI
     };
     image.rect(address, border);
     image.rect(
-        ChromeRect::new(address.x + 2, address.y + 2, address.width - 4, address.height - 4),
+        ChromeRect::new(
+            address.x + 2,
+            address.y + 2,
+            address.width - 4,
+            address.height - 4,
+        ),
         if frame.selected { ACTIVE } else { BASE },
     );
     image.text(font, address.x + 6, address.y + 5, &frame.address, TEXT);
-    if frame.editing && !frame.selected && let Some(caret) = frame.caret {
+    if frame.editing
+        && !frame.selected
+        && let Some(caret) = frame.caret
+    {
         let x = address.x + 6 + caret as u32 * CELL_WIDTH;
         if x + 1 < address.x + address.width - 2 {
             image.rect(ChromeRect::new(x, address.y + 4, 1, 20), FOCUS);
@@ -182,8 +193,15 @@ fn paint_header(frame: &ChromeFrame, font: &ChromeFont, origin: &str) -> HeaderI
         font,
         6,
         66,
-        &clipped(&label, frame.layout.logical_width().saturating_sub(12) as usize / CELL_WIDTH as usize),
-        if frame.loading || frame.invalid || frame.failed { AMBER } else { MUTED },
+        &clipped(
+            &label,
+            frame.layout.logical_width().saturating_sub(12) as usize / CELL_WIDTH as usize,
+        ),
+        if frame.loading || frame.invalid || frame.failed {
+            AMBER
+        } else {
+            MUTED
+        },
     );
     image
 }
@@ -240,8 +258,16 @@ impl ChromeRenderer {
         })
     }
 
+    pub(super) fn reset(&mut self) {
+        self.cached = None;
+    }
+
     fn prepare_pipeline(&mut self, gpu: &WindowsGpuDevice, format: wgpu::TextureFormat) {
-        if self.pipeline.as_ref().is_some_and(|(cached, _)| *cached == format) {
+        if self
+            .pipeline
+            .as_ref()
+            .is_some_and(|(cached, _)| *cached == format)
+        {
             return;
         }
         let device = gpu.device();
@@ -278,7 +304,11 @@ impl ChromeRenderer {
     }
 
     fn prepare_header(&mut self, gpu: &WindowsGpuDevice, frame: &ChromeFrame, origin: &str) {
-        if self.cached.as_ref().is_some_and(|(cached, page, _)| cached == frame && page == origin) {
+        if self
+            .cached
+            .as_ref()
+            .is_some_and(|(cached, page, _)| cached == frame && page == origin)
+        {
             return;
         }
         let image = paint_header(frame, &self.font, origin);
@@ -327,7 +357,9 @@ impl ChromeRenderer {
         self.prepare_pipeline(gpu, format);
         self.prepare_header(gpu, frame, origin);
         let output = surface.acquire()?;
-        let target_view = output.texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let target_view = output
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
         let (_, pipeline) = self.pipeline.as_ref().expect("prepared chrome pipeline");
         let (_, _, header) = self.cached.as_ref().expect("prepared chrome texture");
         let layout = pipeline.get_bind_group_layout(0);
@@ -350,9 +382,11 @@ impl ChromeRenderer {
         };
         let header_bind = bind(header);
         let web_bind = bind(web);
-        let mut encoder = gpu.device().create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("zorya-chrome-and-web-frame"),
-        });
+        let mut encoder = gpu
+            .device()
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("zorya-chrome-and-web-frame"),
+            });
         {
             let attachments = [Some(wgpu::RenderPassColorAttachment {
                 view: &target_view,
@@ -375,7 +409,14 @@ impl ChromeRenderer {
             let header_height = frame.layout.header_height();
             let web_height = frame.layout.content_height();
             // The untrusted Web texture cannot write into privileged chrome pixels.
-            pass.set_viewport(0.0, header_height as f32, width as f32, web_height as f32, 0.0, 1.0);
+            pass.set_viewport(
+                0.0,
+                header_height as f32,
+                width as f32,
+                web_height as f32,
+                0.0,
+                1.0,
+            );
             pass.set_scissor_rect(0, header_height, width, web_height);
             pass.set_bind_group(0, &web_bind, &[]);
             pass.draw(0..3, 0..1);

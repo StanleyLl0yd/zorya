@@ -37,7 +37,7 @@ uses the active restored tab and bounded canonical HTTP(S) validation; portable 
 hosted Windows HTTP startup smoke passed. Physical Windows tests not performed.
 
 Active next topic branch: `product/preview-native-chrome`, based on signed main above.
-Native chrome candidate (unverified): browser-owned two-region composition on the existing
+Native chrome candidate [draft #207](https://github.com/StanleyLl0yd/zorya/pull/207): browser-owned two-region composition on the existing
 WGPU 26 DX12 device, system font glyph rasterization using already locked font-kit and
 pathfinder_geometry packages. BrowserApp owns tab and address state; frame snapshots are
 bound to exact profile, tab and presentation generation. Visible controls, bounded ASCII
@@ -45,9 +45,12 @@ address editing and HTTP(S) submission use the existing navigation and presentat
 handoff. The Web staging texture is rendered only inside its separate viewport; the
 status row uses the current Rarog Host-minted canonical Origin rather than the address edit.
 Only three direct Windows dependency edges were added, no package version changed.
-Root Cargo.lock edges are edited; require Cargo --locked validation and unchanged mandatory
-license inventory. Windows compilation, formatting, native smoke and exact-head verification
-remain pending. Native address smoke is wired into developer CI, Windows RC and release
+First candidate `106f6639506d8cca90416e20048302610dc02b9b`: Windows RC 47336159820 PASS
+(locked resolution, unchanged license inventory, release/packaged native address smoke).
+CI 47336160284 failed rustfmt; MSRV 1.85 passed. Security 47336159506, CodeQL 47336159851,
+Dependency Review 47336159642 are recorded in the PR. Applied all 48 exact rustfmt hunks,
+resumed redraw after cancel acknowledgement and clear cached chrome on view switch.
+Verify corrected exact HEAD, including full CI and RC. Current SHA/run IDs are in #207. Native address smoke is wired into developer CI, Windows RC and release
 verification, with isolated profile state. A bounded command-dispatch acknowledgement
 prevents chrome redraw from racing an occupied navigation command slot. 
 Next: finish verification and fix findings; explicitly test click/keyboard and actual

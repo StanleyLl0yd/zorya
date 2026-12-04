@@ -3038,10 +3038,15 @@ impl NativeShell {
             return Ok(());
         }
 
-        let window_limit = self.browser.window(self.browser_window).is_some_and(|window| {
-            window.tabs().len() >= crate::MAX_SESSION_TABS_PER_WINDOW
-        });
-        let total_limit = self.browser.windows().map(|window| window.tabs().len()).sum::<usize>()
+        let window_limit = self
+            .browser
+            .window(self.browser_window)
+            .is_some_and(|window| window.tabs().len() >= crate::MAX_SESSION_TABS_PER_WINDOW);
+        let total_limit = self
+            .browser
+            .windows()
+            .map(|window| window.tabs().len())
+            .sum::<usize>()
             >= crate::MAX_SESSION_TABS;
         if window_limit || total_limit {
             return Ok(());
@@ -3418,7 +3423,11 @@ impl NativeShell {
         {
             return None;
         }
-        Some((self.active_profile_id().ok()?, self.tab, self.presentation.generation()))
+        Some((
+            self.active_profile_id().ok()?,
+            self.tab,
+            self.presentation.generation(),
+        ))
     }
 
     fn redraw_chrome(&mut self) {
@@ -3438,21 +3447,29 @@ impl NativeShell {
         if tab != self.tab {
             return Err("address edit targets an inactive presentation".into());
         }
-        let length = self.browser.window(self.browser_window)
+        let length = self
+            .browser
+            .window(self.browser_window)
             .ok_or_else(|| "browser window is unavailable".to_string())?
-            .address_bar_text().len();
+            .address_bar_text()
+            .len();
         self.address_cursor = Some(AddressCursor::new(tab, length));
         self.redraw_chrome();
         Ok(())
     }
 
     fn cancel_address_edit(&mut self) -> Result<(), String> {
-        if self.pending_chrome_action.is_some_and(|pending| pending.action == ChromeAction::SubmitAddress) {
+        if self
+            .pending_chrome_action
+            .is_some_and(|pending| pending.action == ChromeAction::SubmitAddress)
+        {
             self.pending_chrome_action = None;
         }
         self.address_cursor = None;
         if self.browser.window(self.browser_window).is_some()
-            && self.browser.cancel_address_bar_edit(self.browser_window)
+            && self
+                .browser
+                .cancel_address_bar_edit(self.browser_window)
                 .map_err(|error| error.to_string())?
         {
             self.redraw_chrome();
@@ -3464,9 +3481,10 @@ impl NativeShell {
         let cursor = self.address_cursor?;
         let window = self.browser.window(self.browser_window)?;
         let edit = window.address_bar().edit()?;
-        (cursor.tab == self.tab && edit.tab() == self.tab
+        (cursor.tab == self.tab
+            && edit.tab() == self.tab
             && window.active_tab_id() == Some(self.tab))
-            .then_some(edit.text())
+        .then_some(edit.text())
     }
 
     fn insert_address_text(&mut self, input: &str) -> Result<bool, String> {
@@ -3477,7 +3495,8 @@ impl NativeShell {
         if !cursor.insert(&mut text, input) {
             return Ok(false);
         }
-        self.browser.set_address_bar_text(self.browser_window, text)
+        self.browser
+            .set_address_bar_text(self.browser_window, text)
             .map_err(|error| error.to_string())?;
         self.redraw_chrome();
         Ok(true)
@@ -3487,8 +3506,12 @@ impl NativeShell {
         let Some(mut text) = self.current_address_edit().map(str::to_owned) else {
             return Ok(());
         };
-        self.address_cursor.as_mut().expect("current address edit").key(&mut text, key);
-        self.browser.set_address_bar_text(self.browser_window, text)
+        self.address_cursor
+            .as_mut()
+            .expect("current address edit")
+            .key(&mut text, key);
+        self.browser
+            .set_address_bar_text(self.browser_window, text)
             .map_err(|error| error.to_string())?;
         self.redraw_chrome();
         Ok(())
@@ -3504,24 +3527,35 @@ impl NativeShell {
         let location = match crate::validate_startup_location(text) {
             Ok(location) => location,
             Err(_) => {
-                self.address_cursor.as_mut().expect("current address edit").invalid = true;
+                self.address_cursor
+                    .as_mut()
+                    .expect("current address edit")
+                    .invalid = true;
                 self.redraw_chrome();
                 return Ok(None);
             }
         };
-        let submission = self.browser.submit_address_bar_edit(self.browser_window)
+        let submission = self
+            .browser
+            .submit_address_bar_edit(self.browser_window)
             .map_err(|error| error.to_string())?;
         self.address_cursor = None;
         if submission.tab() != self.tab {
             return Err("address submission targets an inactive presentation".into());
         }
-        let start = self.browser.begin_navigation(self.browser_window, self.tab, location)
+        let start = self
+            .browser
+            .begin_navigation(self.browser_window, self.tab, location)
             .map_err(|error| error.to_string())?;
         self.dispatch_navigation_start(self.tab, start).map(Some)
     }
 
     fn current_reload_action(&self) -> Option<ChromeAction> {
-        let controls = self.browser.window(self.browser_window)?.chrome_snapshot()?.navigation_controls();
+        let controls = self
+            .browser
+            .window(self.browser_window)?
+            .chrome_snapshot()?
+            .navigation_controls();
         match controls.reload() {
             crate::ReloadControl::Reload => Some(ChromeAction::Reload),
             crate::ReloadControl::Stop => Some(ChromeAction::Stop),
@@ -3543,7 +3577,12 @@ impl NativeShell {
         if action == ChromeAction::FocusAddress {
             return self.focus_address_bar();
         }
-        let pending = PendingChromeAction { profile, tab, generation, action };
+        let pending = PendingChromeAction {
+            profile,
+            tab,
+            generation,
+            action,
+        };
         if self.pending_frame.is_pending() {
             self.pending_chrome_action = Some(pending);
             return Ok(());
@@ -3585,16 +3624,18 @@ impl NativeShell {
                 if tab == self.tab || !self.materialized_tabs.contains(&tab) {
                     return Ok(());
                 }
-                let start = self.browser.begin_tab_activation(self.browser_window, tab)
+                let start = self
+                    .browser
+                    .begin_tab_activation(self.browser_window, tab)
                     .map_err(|error| error.to_string())?;
                 self.begin_native_tab_activation(start)
             }
-            ChromeAction::PreviousTab => self.handle_browser_command(
-                BrowserCommand::CycleTab(TabCycleDirection::Previous),
-            ),
-            ChromeAction::NextTab => self.handle_browser_command(
-                BrowserCommand::CycleTab(TabCycleDirection::Next),
-            ),
+            ChromeAction::PreviousTab => {
+                self.handle_browser_command(BrowserCommand::CycleTab(TabCycleDirection::Previous))
+            }
+            ChromeAction::NextTab => {
+                self.handle_browser_command(BrowserCommand::CycleTab(TabCycleDirection::Next))
+            }
             ChromeAction::NewTab => self.start_new_tab(),
             ChromeAction::CloseTab => self.start_close_tab(event_loop),
             ChromeAction::Back => self.handle_browser_command(BrowserCommand::Back),
@@ -3629,10 +3670,17 @@ impl NativeShell {
         Ok(())
     }
 
-    fn start_address_navigation_smoke(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
-        let location = self.http_smoke_location.clone()
+    fn start_address_navigation_smoke(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+    ) -> Result<(), String> {
+        let location = self
+            .http_smoke_location
+            .clone()
             .ok_or_else(|| "address smoke has no HTTP fixture".to_string())?;
-        let frame = self.presented_chrome.as_ref()
+        let frame = self
+            .presented_chrome
+            .as_ref()
             .ok_or_else(|| "address smoke has no presented chrome".to_string())?;
         let scale = frame.layout.scale;
         self.cursor_position = Some((
@@ -3673,13 +3721,20 @@ impl NativeShell {
         let alt = self.modifiers.alt_key();
         let super_key = self.modifiers.super_key();
         let shift = self.modifiers.shift_key();
-        if control && !alt && !super_key && !shift && !event.repeat
+        if control
+            && !alt
+            && !super_key
+            && !shift
+            && !event.repeat
             && matches!(&event.logical_key, Key::Character(character) if character.as_str().eq_ignore_ascii_case("l"))
         {
             return self.focus_address_bar();
         }
         if self.current_address_edit().is_some() {
-            if control && !alt && !super_key && !shift
+            if control
+                && !alt
+                && !super_key
+                && !shift
                 && matches!(&event.logical_key, Key::Character(character) if character.as_str().eq_ignore_ascii_case("a"))
             {
                 return self.edit_address_key(AddressKey::SelectAll);
@@ -3690,12 +3745,20 @@ impl NativeShell {
                         return self.queue_chrome_action(event_loop, ChromeAction::SubmitAddress);
                     }
                     Key::Named(NamedKey::Escape) => return self.cancel_address_edit(),
-                    Key::Named(NamedKey::ArrowLeft) => return self.edit_address_key(AddressKey::Left),
-                    Key::Named(NamedKey::ArrowRight) => return self.edit_address_key(AddressKey::Right),
+                    Key::Named(NamedKey::ArrowLeft) => {
+                        return self.edit_address_key(AddressKey::Left);
+                    }
+                    Key::Named(NamedKey::ArrowRight) => {
+                        return self.edit_address_key(AddressKey::Right);
+                    }
                     Key::Named(NamedKey::Home) => return self.edit_address_key(AddressKey::Home),
                     Key::Named(NamedKey::End) => return self.edit_address_key(AddressKey::End),
-                    Key::Named(NamedKey::Backspace) => return self.edit_address_key(AddressKey::Backspace),
-                    Key::Named(NamedKey::Delete) => return self.edit_address_key(AddressKey::Delete),
+                    Key::Named(NamedKey::Backspace) => {
+                        return self.edit_address_key(AddressKey::Backspace);
+                    }
+                    Key::Named(NamedKey::Delete) => {
+                        return self.edit_address_key(AddressKey::Delete);
+                    }
                     _ => {}
                 }
                 if let Some(text) = event.text.as_deref() {
@@ -3980,10 +4043,12 @@ impl NativeShell {
                         source_bytes,
                     } => {
                         let startup = self.startup_navigation == Some(target.navigation);
-                        let http_smoke = startup && matches!(
-                            self.run_mode,
-                            RunMode::ExitAfterRealHttpNavigation | RunMode::ExitAfterAddressNavigation
-                        );
+                        let http_smoke = startup
+                            && matches!(
+                                self.run_mode,
+                                RunMode::ExitAfterRealHttpNavigation
+                                    | RunMode::ExitAfterAddressNavigation
+                            );
                         if http_smoke {
                             let expected = self.http_smoke_location.as_deref();
                             if status != 200
@@ -4128,6 +4193,9 @@ impl NativeShell {
                     return;
                 }
                 self.pending_navigation_cancel = None;
+                if self.needs_redraw {
+                    self.request_redraw();
+                }
                 match result {
                     Ok(true) => {
                         if !self.navigation_target_is_current(target) {
@@ -4174,11 +4242,17 @@ impl NativeShell {
                     return;
                 }
                 let Some(chrome) = self.pending_chrome_frame.take() else {
-                    self.fail(event_loop, "native frame completed without its chrome snapshot");
+                    self.fail(
+                        event_loop,
+                        "native frame completed without its chrome snapshot",
+                    );
                     return;
                 };
                 if chrome.tab != permit.tab() || chrome.generation != permit.generation() {
-                    self.fail(event_loop, "native frame completed with a mismatched chrome snapshot");
+                    self.fail(
+                        event_loop,
+                        "native frame completed with a mismatched chrome snapshot",
+                    );
                     return;
                 }
 
@@ -4310,22 +4384,30 @@ impl NativeShell {
                             return;
                         }
 
-                        if matches!(self.run_mode, RunMode::ExitAfterRealHttpNavigation | RunMode::ExitAfterAddressNavigation) {
+                        if matches!(
+                            self.run_mode,
+                            RunMode::ExitAfterRealHttpNavigation
+                                | RunMode::ExitAfterAddressNavigation
+                        ) {
                             if self.http_smoke_frame == Some(target) {
                                 if self.run_mode == RunMode::ExitAfterAddressNavigation
-                                    && !self.presented_chrome.as_ref().is_some_and(|frame|
-                                        !frame.editing && !frame.loading
-                                        && Some(frame.address.as_str()) == self.http_smoke_location.as_deref()
-                                    )
+                                    && !self.presented_chrome.as_ref().is_some_and(|frame| {
+                                        !frame.editing
+                                            && !frame.loading
+                                            && Some(frame.address.as_str())
+                                                == self.http_smoke_location.as_deref()
+                                    })
                                 {
                                     self.fail(event_loop, "address smoke did not present the committed fixture address");
                                     return;
                                 }
                                 self.shutdown(event_loop);
                             } else if self.run_mode == RunMode::ExitAfterAddressNavigation
-                                && !self.http_smoke_committed && self.startup_navigation.is_none()
+                                && !self.http_smoke_committed
+                                && self.startup_navigation.is_none()
                             {
-                                if let Err(error) = self.start_address_navigation_smoke(event_loop) {
+                                if let Err(error) = self.start_address_navigation_smoke(event_loop)
+                                {
                                     self.fail(event_loop, error);
                                 }
                             } else if self.http_smoke_committed {
@@ -4826,7 +4908,11 @@ impl ApplicationHandler<WorkerEvent> for NativeShell {
                 self.cursor_position = Some((position.x, position.y));
             }
             WindowEvent::CursorLeft { .. } => self.cursor_position = None,
-            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Left,
+                ..
+            } => {
                 if let Err(error) = self.handle_chrome_click(event_loop) {
                     self.fail(event_loop, error);
                 }
@@ -5373,12 +5459,17 @@ impl RenderWorker {
             return Err("render worker received chrome for a different presentation".into());
         }
         let viewport = Viewport::new(chrome.layout.width, chrome.layout.content_height());
-        let origin = if let Some(source) = self.engine.committed_document_source(self.tab)
+        let origin = if let Some(source) = self
+            .engine
+            .committed_document_source(self.tab)
             .map_err(|error| error.to_string())?
         {
             source.origin().ascii_serialization()
-        } else if self.engine.committed_internal_page_authority(self.tab)
-            .map_err(|error| error.to_string())?.is_some()
+        } else if self
+            .engine
+            .committed_internal_page_authority(self.tab)
+            .map_err(|error| error.to_string())?
+            .is_some()
         {
             "Zorya start page".to_owned()
         } else {
@@ -5389,7 +5480,10 @@ impl RenderWorker {
             .content
             .as_mut()
             .ok_or_else(|| "Web content surface is not initialized".to_string())?;
-        content.ensure_size(self.gpu.as_ref(), Viewport::new(chrome.layout.width, chrome.layout.height))?;
+        content.ensure_size(
+            self.gpu.as_ref(),
+            Viewport::new(chrome.layout.width, chrome.layout.height),
+        )?;
 
         if self
             .last_viewport
@@ -5449,7 +5543,13 @@ impl RenderWorker {
                 Ok(_) if cancellation.is_cancelled() => Err(PresentationError::Fatal(
                     "render worker was cancelled before presentation".into(),
                 )),
-                Ok(frame) => content.present_frame(frame.rarog_frame(), viewport, self.gpu.as_ref(), chrome, origin),
+                Ok(frame) => content.present_frame(
+                    frame.rarog_frame(),
+                    viewport,
+                    self.gpu.as_ref(),
+                    chrome,
+                    origin,
+                ),
                 Err(error) => Err(PresentationError::Fatal(format!(
                     "Rarog frame render failed: {error}"
                 ))),
@@ -5618,6 +5718,7 @@ impl WebContentSurface {
     fn reset_for_view_switch(&mut self, gpu: &WindowsGpuDevice) {
         self.backend = gpu.compositor_backend();
         self.planner = Self::new_planner();
+        self.chrome.reset();
     }
 
     fn new_planner() -> FramePlanner {
@@ -5707,9 +5808,14 @@ impl WebContentSurface {
         })?;
         let size = texture.size();
         if size.width != chrome.layout.width || size.height != chrome.layout.content_height() {
-            return Err(PresentationError::Fatal("Web texture does not match the isolated content viewport".into()));
+            return Err(PresentationError::Fatal(
+                "Web texture does not match the isolated content viewport".into(),
+            ));
         }
-        match self.chrome.present(gpu, &self.surface, texture, chrome, origin) {
+        match self
+            .chrome
+            .present(gpu, &self.surface, texture, chrome, origin)
+        {
             Ok(()) => Ok(()),
             Err(error @ WindowsGpuError::Surface(_)) => Err(PresentationError::Surface(format!(
                 "Web content surface acquisition failed: {error}"
