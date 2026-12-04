@@ -3776,7 +3776,10 @@ impl NativeShell {
     }
 
     fn handle_web_wheel(&mut self, delta: MouseScrollDelta) {
-        let scale = self.window.as_ref().map_or(1.0, |window| window.scale_factor());
+        let scale = self
+            .window
+            .as_ref()
+            .map_or(1.0, |window| window.scale_factor());
         let pixels = match delta {
             MouseScrollDelta::LineDelta(_, y) => -f64::from(y) * 40.0 * scale,
             MouseScrollDelta::PixelDelta(position) => -position.y,
@@ -4513,7 +4516,10 @@ impl NativeShell {
                         ) {
                             if self.scroll_smoke_pending {
                                 if !info.scroll_changed {
-                                    self.fail(event_loop, "native Web root scroll did not move the document");
+                                    self.fail(
+                                        event_loop,
+                                        "native Web root scroll did not move the document",
+                                    );
                                     return;
                                 }
                                 self.shutdown(event_loop);
@@ -4531,7 +4537,10 @@ impl NativeShell {
                                 }
                                 if self.run_mode == RunMode::ExitAfterAddressNavigation {
                                     let Some(frame) = &self.presented_chrome else {
-                                        self.fail(event_loop, "scroll smoke has no presented frame");
+                                        self.fail(
+                                            event_loop,
+                                            "scroll smoke has no presented frame",
+                                        );
                                         return;
                                     };
                                     self.cursor_position = Some((
@@ -4540,7 +4549,10 @@ impl NativeShell {
                                     ));
                                     self.handle_web_wheel(MouseScrollDelta::LineDelta(0.0, -3.0));
                                     if self.pending_scroll.is_none() {
-                                        self.fail(event_loop, "scroll smoke could not route Web wheel");
+                                        self.fail(
+                                            event_loop,
+                                            "scroll smoke could not route Web wheel",
+                                        );
                                         return;
                                     }
                                     self.scroll_smoke_pending = true;
@@ -5622,12 +5634,13 @@ impl RenderWorker {
             .committed_document_source(self.tab)
             .map_err(|error| error.to_string())?;
         let document = source.as_ref().map(|source| source.authority());
-        let scroll_changed = if let Some(scroll) = scroll
-            && matches!(permit, PresentationFramePermit::Current(_))
-            && scroll.context.matches(chrome)
-            && document == Some(scroll.context.document)
-            && self.last_viewport == Some(viewport)
-        {
+        let scroll = scroll.filter(|scroll| {
+            matches!(permit, PresentationFramePermit::Current(_))
+                && scroll.context.matches(chrome)
+                && document == Some(scroll.context.document)
+                && self.last_viewport == Some(viewport)
+        });
+        let scroll_changed = if let Some(scroll) = scroll {
             self.engine
                 .scroll_root_for_document(self.tab, scroll.context.document, scroll.delta_y)
                 .map_err(|error| format!("Rarog root scroll failed: {error}"))?
