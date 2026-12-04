@@ -83,3 +83,12 @@ bookmark reopening, history reopening and Remove through actual chrome hit tests
 all exact-head checks remain required before integration. Keep #208 separate;
 retarget/reconcile after its protected squash, then verify exact candidate and review.
 No physical Windows or release claim. No new dependencies or upstream changes.
+
+## Verification update
+#208 corrected rustfmt HEAD `13eb2503e58b838a2e416ace114d725f5da03653`, tree
+`4e0acf9c94a3ef137822168ae8310f313b46f3d9`. Previous ac07 candidate RC,
+Dependency Review, Security, CodeQL PASS; Windows CI failed Format only before
+compile/tests (job 145072108330). Exact formatter corrections carried into this
+library branch with ancestry preserved. Previous library RC 47341353719 PASS
+26/26, artifact 15847530100. Review evidence: #209 comment 7413069729.
+Fresh full verification required; no release or physical Windows claim.

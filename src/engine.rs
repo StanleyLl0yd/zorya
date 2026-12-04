@@ -1371,10 +1371,9 @@ impl EngineHost {
         if hosted.pending_navigation.is_some() || hosted.view.root_scroll_node().is_none() {
             return Ok(false);
         }
-        let delta = hosted.view.scroll_root_by(rarog_types::Point {
-            x: 0.0,
-            y: delta_y,
-        })?;
+        let delta = hosted
+            .view
+            .scroll_root_by(rarog_types::Point { x: 0.0, y: delta_y })?;
         Ok(delta.changed())
     }
 
@@ -1909,7 +1908,11 @@ mod tests {
         host.render_frame(initial, Viewport::new(100, 80)).unwrap();
         host.complete_frame(initial).unwrap();
         for delta in [f32::NAN, f32::INFINITY, 0.0, MAX_ROOT_SCROLL_DELTA + 1.0] {
-            assert!(!host.scroll_root_for_document(tab, authority, delta).unwrap());
+            assert!(
+                !host
+                    .scroll_root_for_document(tab, authority, delta)
+                    .unwrap()
+            );
         }
         assert!(host.scroll_root_for_document(tab, authority, 50.0).unwrap());
         let next = host.begin_frame(tab).unwrap().unwrap();
@@ -1921,7 +1924,11 @@ mod tests {
             .begin_navigation(tab, "https://same.example/scroll")
             .unwrap()
             .unwrap();
-        assert!(!host.scroll_root_for_document(tab, authority, -20.0).unwrap());
+        assert!(
+            !host
+                .scroll_root_for_document(tab, authority, -20.0)
+                .unwrap()
+        );
         assert!(matches!(
             host.poll_navigation(replacement).unwrap(),
             EngineNavigationPoll::Committed { .. }
