@@ -92,3 +92,13 @@ compile/tests (job 145072108330). Exact formatter corrections carried into this
 library branch with ancestry preserved. Previous library RC 47341353719 PASS
 26/26, artifact 15847530100. Review evidence: #209 comment 7413069729.
 Fresh full verification required; no release or physical Windows claim.
+
+## Following product slice: existing-profile picker and visible settings
+Draft branch `product/preview-profiles` derives from corrected library candidate `6a2a20a9a90ec083b7341f16a7981859affb2d79`.
+Adds visible Profiles and Theme controls, paged worker-discovered existing profiles,
+exact catalog row and revision validation, and identity-bound existing-root preparation
+before reading user data. Active-profile preference uses existing durable save lifecycle.
+Portable regression covers wrong/missing identity and successful exact selection; hosted
+profile-cycle and theme smoke paths now drive presented controls. No create/rename/delete,
+Web theme or general input claim. No new dependencies, no Rarog change. All verification
+pending; integrate #208 then #209 before reconciling/retargeting this draft to main.

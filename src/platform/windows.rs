@@ -1,7 +1,7 @@
 use super::RunMode;
 use super::chrome_layout::{
     AddressCursor, AddressKey, ChromeAction, ChromeFrame, ChromeLayout, LibraryChrome,
-    LibraryEntryId, LibraryKind, LibrarySelection,
+    LibraryEntryId, LibraryKind, LibrarySelection, ProfileChrome,
 };
 use super::chrome_renderer::ChromeRenderer;
 use crate::async_lifecycle::{
@@ -20,7 +20,8 @@ use crate::{
     ProfileBookmarksSavePolicy, ProfileBookmarksSaveScheduler, ProfileBookmarksSaveUrgency,
     ProfileCatalogCreateIntent, ProfileCatalogDiscoverIntent, ProfileCatalogEntry,
     ProfileHistorySavePolicy, ProfileHistorySaveScheduler, ProfileHistorySaveUrgency, ProfileId,
-    ProfileLock, ProfileLockOwner, ProfileRuntime, ProfileRuntimeError, ProfileSelectionIntent,
+    ProfileLock, ProfileLockOwner, ProfilePreparationError, ProfileRuntime, ProfileRuntimeError,
+    ProfileSelectionIntent,
     ProfileSessionRestoreSavePolicy, ProfileSessionRestoreSaveScheduler,
     ProfileSessionRestoreSaveUrgency, ProfileSessionRestoreSync, ProfileSettingsSavePolicy,
     ProfileSettingsSaveScheduler, ProfileSettingsSaveUrgency, ProfileStorageId, ProfileWorker,
@@ -591,6 +592,7 @@ struct PendingNativeTabCreate {
 struct PendingProfileCatalogDiscovery {
     intent: ProfileCatalogDiscoverIntent,
     submitted: bool,
+    picker: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -668,8 +670,12 @@ struct NativeShell {
     initial_profile_selection: Option<ProfileSelectionIntent>,
     profiles_root: PathBuf,
     pending_profile_catalog_discovery: Option<PendingProfileCatalogDiscovery>,
+    profile_catalog: Vec<ProfileCatalogEntry>,
+    profile_catalog_revision: u64,
+    profile_unavailable: bool,
     pending_profile_smoke_create: Option<PendingProfileSmokeCreate>,
     profile_cycle_smoke_start: Option<ProfileStorageId>,
+    profile_cycle_smoke_target: Option<ProfileStorageId>,
     color_scheme_smoke_start: Option<ColorSchemePreference>,
     applied_color_scheme_preference: Option<ColorSchemePreference>,
     pending_profile_selection_submission: Option<ProfileSelectionIntent>,
@@ -758,8 +764,12 @@ impl NativeShell {
             initial_profile_selection: Some(initial_profile_selection),
             profiles_root,
             pending_profile_catalog_discovery: None,
+            profile_catalog: Vec::new(),
+            profile_catalog_revision: 0,
+            profile_unavailable: false,
             pending_profile_smoke_create: None,
             profile_cycle_smoke_start: None,
+            profile_cycle_smoke_target: None,
             color_scheme_smoke_start: None,
             applied_color_scheme_preference: None,
             pending_profile_selection_submission: None,
@@ -898,6 +908,8 @@ impl NativeShell {
         self.presented_document = None;
         self.pending_scroll = None;
         self.library = None;
+        self.profile_catalog.clear();
+        self.profile_unavailable = false;
         self.browser = browser;
         self.browser_window = browser_window;
         self.tab = tab;
@@ -1385,15 +1397,22 @@ impl NativeShell {
     }
 
     fn begin_profile_cycle(&mut self) -> Result<(), String> {
+        self.begin_profile_catalog_discovery(false)
+    }
+
+    fn begin_profile_catalog_discovery(&mut self, picker: bool) -> Result<(), String> {
         if self.shutdown_requested || self.profile_transition_in_progress() {
             return Ok(());
         }
         self.active_profile_id()?;
         self.profile_cycle_smoke_trace("begin catalog discovery");
         let intent = ProfileCatalogDiscoverIntent::new(self.profiles_root.clone());
+        self.profile_unavailable = false;
+        self.profile_catalog.clear();
         self.pending_profile_catalog_discovery = Some(PendingProfileCatalogDiscovery {
             intent,
             submitted: false,
+            picker,
         });
         self.drive_profile_catalog_discovery()
     }
@@ -1452,12 +1471,25 @@ impl NativeShell {
         let Some(root) = next_profile_cycle_root(&entries, active)? else {
             return Ok(());
         };
+        let storage_id = entries
+            .iter()
+            .find(|entry| entry.root() == root.as_path())
+            .and_then(ProfileCatalogEntry::storage_id)
+            .ok_or_else(|| "profile cycle lost its catalog identity".to_string())?;
+        self.begin_catalog_profile_selection(root, storage_id)
+    }
+
+    fn begin_catalog_profile_selection(
+        &mut self,
+        root: PathBuf,
+        storage_id: ProfileStorageId,
+    ) -> Result<(), String> {
         let start = self
             .profile_runtime
-            .begin_selection(root)
+            .begin_selection_for_storage(root, storage_id)
             .map_err(|error| format!("failed to begin profile selection: {error}"))?;
         if start.superseded().is_some() {
-            return Err("profile cycle unexpectedly superseded an existing selection".into());
+            return Err("profile selection unexpectedly superseded an existing selection".into());
         }
         self.profile_cycle_smoke_trace("catalog selected replacement");
         self.pending_profile_selection_submission = Some(start.into_intent());
@@ -2295,7 +2327,21 @@ impl NativeShell {
                 let prepared = match result {
                     Ok(prepared) => *prepared,
                     Err(error) => {
+                        let recoverable_catalog_failure = !self.shutdown_requested
+                            && self.profile_runtime.pending_selection().is_some_and(|intent| {
+                                intent.id() == selection && intent.expected_storage_id().is_some()
+                            })
+                            && matches!(
+                                &error,
+                                ProfilePreparationError::StorageIdentityMismatch { .. }
+                                    | ProfilePreparationError::Lock(crate::ProfileLockError::Held { .. })
+                            );
                         let cancellation = self.profile_runtime.cancel_selection(selection);
+                        if recoverable_catalog_failure && cancellation.is_ok() {
+                            self.profile_unavailable = true;
+                            self.redraw_chrome();
+                            return;
+                        }
                         let message = match cancellation {
                             Ok(_) => format!(
                                 "failed to prepare profile selection {}: {error}",
@@ -2551,6 +2597,26 @@ impl NativeShell {
                     }
                     return;
                 }
+                if pending.picker {
+                    self.profile_catalog_revision = match self.profile_catalog_revision.checked_add(1) {
+                        Some(revision) => revision,
+                        None => {
+                            self.fail(event_loop, "profile catalog revision exhausted");
+                            return;
+                        }
+                    };
+                    match result {
+                        Ok(entries) => self.profile_catalog = entries,
+                        Err(_) => self.profile_unavailable = true,
+                    }
+                    self.library = Some(LibrarySelection {
+                        kind: LibraryKind::Profiles,
+                        page: 0,
+                    });
+                    self.pending_scroll = None;
+                    self.redraw_chrome();
+                    return;
+                }
                 match result {
                     Ok(entries) => {
                         if let Err(error) = self.complete_profile_cycle(entries) {
@@ -2591,7 +2657,10 @@ impl NativeShell {
                 }
                 match result {
                     Ok(_) => {
-                        if let Err(error) = self.begin_profile_cycle() {
+                        if let Err(error) = self.click_library_smoke_button(
+                            event_loop,
+                            ChromeAction::ToggleLibrary(LibraryKind::Profiles),
+                        ) {
                             self.fail(event_loop, error);
                         } else {
                             event_loop.set_control_flow(ControlFlow::Wait);
@@ -3006,6 +3075,8 @@ impl NativeShell {
     fn enter_native_neutral(&mut self) -> Result<(), String> {
         self.cancel_address_edit()?;
         self.library = None;
+        self.profile_catalog.clear();
+        self.profile_unavailable = false;
         self.pending_chrome_action = None;
         self.presented_chrome = None;
         self.presented_document = None;
@@ -3494,6 +3565,9 @@ impl NativeShell {
             .window(self.browser_window)
             .ok_or_else(|| "browser window is unavailable".to_string())?;
         let runtime = &self.profile_runtime;
+        let active = runtime
+            .active_profile()
+            .ok_or_else(|| "active profile is unavailable".to_string())?;
         let history = runtime
             .active_browsing_history(profile)
             .map_err(|error| error.to_string())?;
@@ -3515,10 +3589,27 @@ impl NativeShell {
                     .bookmarks_mutation_revision(profile)
                     .map_err(|error| error.to_string())?,
             ),
+            ProfileChrome {
+                active: active.storage_id(),
+                name: active.metadata().display_name().as_str(),
+                preference: active.settings().color_scheme(),
+                entries: &self.profile_catalog,
+                revision: self.profile_catalog_revision,
+                unavailable: self.profile_unavailable,
+            },
         ))
     }
 
-    fn toggle_library(&mut self, kind: LibraryKind) {
+    fn toggle_library(&mut self, kind: LibraryKind) -> Result<(), String> {
+        if kind == LibraryKind::Profiles
+            && !self.library.is_some_and(|selection| selection.kind == kind)
+        {
+            self.library = None;
+            self.pending_scroll = None;
+            return self.begin_profile_catalog_discovery(true);
+        }
+        self.profile_catalog.clear();
+        self.profile_unavailable = false;
         self.library = if self.library.is_some_and(|selection| selection.kind == kind) {
             None
         } else {
@@ -3526,6 +3617,29 @@ impl NativeShell {
         };
         self.pending_scroll = None;
         self.redraw_chrome();
+        Ok(())
+    }
+
+    fn select_catalog_profile(
+        &mut self,
+        action: ChromeAction,
+        storage_id: ProfileStorageId,
+    ) -> Result<(), String> {
+        if !self.library_chrome()?.allows_profile_selection(action) {
+            return Ok(());
+        }
+        let Some(root) = self
+            .profile_catalog
+            .iter()
+            .find(|entry| entry.storage_id() == Some(storage_id))
+            .map(|entry| entry.root().to_owned())
+        else {
+            return Ok(());
+        };
+        self.library = None;
+        self.profile_catalog.clear();
+        self.pending_scroll = None;
+        self.begin_catalog_profile_selection(root, storage_id)
     }
 
     fn change_library_page(
@@ -3820,8 +3934,15 @@ impl NativeShell {
                 }
                 Ok(())
             }
-            ChromeAction::ToggleLibrary(kind) => {
-                self.toggle_library(kind);
+            ChromeAction::ToggleLibrary(kind) => self.toggle_library(kind),
+            ChromeAction::SelectProfile { storage_id, .. } => {
+                self.select_catalog_profile(action, storage_id)
+            }
+            ChromeAction::CycleColorScheme(expected) => {
+                if self.active_color_scheme_preference()? == expected {
+                    self.cycle_active_color_scheme_preference()?;
+                    self.redraw_chrome();
+                }
                 Ok(())
             }
             ChromeAction::LibraryPage { selection, forward } => {
@@ -4026,6 +4147,7 @@ impl NativeShell {
                 self.library_smoke_stage = Some(match kind {
                     LibraryKind::Bookmarks => LibrarySmokeStage::BookmarkNavigation(document),
                     LibraryKind::History => LibrarySmokeStage::HistoryNavigation(document),
+                    LibraryKind::Profiles => return Err("profile panel is not a library smoke stage".into()),
                 });
                 Ok(())
             }
@@ -4188,6 +4310,8 @@ impl NativeShell {
                 && event.logical_key == Key::Named(NamedKey::Escape)
             {
                 if self.library.take().is_some() {
+                    self.profile_catalog.clear();
+                    self.profile_unavailable = false;
                     self.pending_scroll = None;
                     self.redraw_chrome();
                     return Ok(());
@@ -4248,7 +4372,10 @@ impl NativeShell {
             Key::Character(character)
                 if self.modifiers.shift_key() && character.as_str().eq_ignore_ascii_case("l") =>
             {
-                self.cycle_active_color_scheme_preference().map(|_| ())
+                self.queue_chrome_action(
+                    event_loop,
+                    ChromeAction::CycleColorScheme(self.active_color_scheme_preference()?),
+                )
             }
             Key::Named(NamedKey::Tab) => {
                 let action = if self.modifiers.shift_key() {
@@ -4889,10 +5016,31 @@ impl NativeShell {
                                     return;
                                 };
                                 if active == start {
-                                    self.fail(
-                                        event_loop,
-                                        "profile-cycle smoke presented without changing persisted profile identity",
-                                    );
+                                    if self.profile_cycle_smoke_target.is_some() {
+                                        self.fail(event_loop, "profile picker did not switch to the selected identity");
+                                        return;
+                                    }
+                                    let action = self.presented_chrome.as_ref().and_then(|frame| {
+                                        frame.buttons.iter().find_map(|button| {
+                                            if button.enabled && matches!(button.action, ChromeAction::SelectProfile { .. }) {
+                                                Some(button.action)
+                                            } else {
+                                                None
+                                            }
+                                        })
+                                    });
+                                    if let Some(action @ ChromeAction::SelectProfile { storage_id, .. }) = action {
+                                        self.profile_cycle_smoke_target = Some(storage_id);
+                                        if let Err(error) = self.click_library_smoke_button(event_loop, action) {
+                                            self.fail(event_loop, error);
+                                        }
+                                    } else if !self.profile_transition_in_progress() {
+                                        self.fail(event_loop, "profile picker did not present a selectable profile");
+                                    }
+                                    return;
+                                }
+                                if self.profile_cycle_smoke_target != Some(active) {
+                                    self.fail(event_loop, "profile picker switched to an unexpected identity");
                                     return;
                                 }
                                 let clean = self.browser.window(self.browser_window).is_some_and(
@@ -4976,7 +5124,10 @@ impl NativeShell {
                                     }
                                 }
                                 self.color_scheme_smoke_start = Some(start);
-                                if let Err(error) = self.cycle_active_color_scheme_preference() {
+                                if let Err(error) = self.click_library_smoke_button(
+                                    event_loop,
+                                    ChromeAction::CycleColorScheme(start),
+                                ) {
                                     self.fail(event_loop, error);
                                     return;
                                 }
