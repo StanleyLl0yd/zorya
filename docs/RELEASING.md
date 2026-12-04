@@ -79,6 +79,8 @@ Some registry packages deliberately omit license files from the published crate 
 
 The Windows release inventory is also guarded against silent drift. The packager derives a canonical target-specific manifest containing dependency identity/source/license metadata plus the filename and SHA-256 of every packaged license, notice and override-origin evidence file. A compact reviewed baseline lives under `third_party/licenses/inventory/`. License preflight fails when the dependency count, evidence-file count or complete canonical-manifest digest changes, so dependency/license changes require an explicit baseline review rather than silently altering the release bundle.
 
+The release-candidate preflight retains the complete canonical manifest as a separate review-evidence artifact, including when a digest mismatch rejects the candidate. It is emitted only after successful evidence discovery and checked against its calculated SHA-256. A retained manifest is not a passing license gate, release candidate, or permission to replace the baseline without review. The original baseline assertion and release-build conditions remain unchanged.
+
 The complete canonical manifest is packaged as `THIRD_PARTY_LICENSES/INVENTORY.tsv` for inspection. The baseline is a review gate, not a substitute for fail-closed evidence discovery: a dependency with missing or conflicting evidence still fails before baseline comparison.
 
 ## Publication gate
