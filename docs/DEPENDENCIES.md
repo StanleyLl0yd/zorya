@@ -8,13 +8,24 @@ https://github.com/StanleyLl0yd/rarog
 
 The dependency is pinned to exact commit:
 
-`331689e7dff02a556d0b96530178def821056e20`
+`55da9d3478cb260614e8788573d4fb4e60b9f592`
 
 `rarog-compositor`, `rarog-engine`, `rarog-fetch`, `rarog-host`, `rarog-types`, and `rarog-url` are portable integration dependencies. On Windows, Zorya additionally uses `rarog-compositor-wgpu` and `rarog-platform-windows` for the public GPU/presentation boundary. Every Rarog crate uses the same exact revision.
 
 The native Windows shell also uses exact `winit = 0.30.13` and `pollster = 0.4.0`, matching the supported Rarog host boundary used by Zorya. `winit` is restricted to the Windows platform adapter and does not become browser-model identity. Safe winit window-handle access is thread-affine on Windows, so Rarog native-surface creation/replacement is performed on the event-loop thread while GPU-device initialization stays on the worker. `pollster` is used only on the render worker, never to block the UI event loop.
 
 Do not change any Rarog dependency to a floating main or branch dependency.
+
+### December 2026 security integration
+
+The candidate advances all eight direct Rarog pins together to the signed upstream remediation
+commit from Rarog PR #356, retaining the existing Host/Fetch and View interfaces. The upstream
+change fixes url 2.5.7 to 2.5.9 (RUSTSEC-2026-0592); the lockfile also retains the corrected
+QUIC versions and updates Tokio to 1.54.1. Cargo's actual locked graph is retained from
+candidate resolution run 47327636363 (artifact 15838350532).
+This is an integration candidate, not an assertion of newly supported Web APIs. Newly resolved
+Rarog storage, accessibility, IPC, worker and media dependencies must pass the full browser
+verification and reviewed Windows license inventory before merge. Clipboard remains deny-only.
 
 ### Upgrade procedure
 

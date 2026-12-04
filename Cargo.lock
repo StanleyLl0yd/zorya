@@ -409,6 +409,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "doctest-file"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c2db04e74f0a9a93103b50e90b96024c9b2bdca8bce6a632ec71b88736d3d359"
+
+[[package]]
 name = "document-features"
 version = "0.2.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -576,9 +582,9 @@ checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 
 [[package]]
 name = "form_urlencoded"
-version = "1.2.2"
+version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
+checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
 ]
@@ -928,6 +934,19 @@ checksum = "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855"
 dependencies = [
  "equivalent",
  "hashbrown 0.17.1",
+]
+
+[[package]]
+name = "interprocess"
+version = "2.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "798de1433ba514cc6c04c4144c2469af81396e4906195218737c776d47769572"
+dependencies = [
+ "doctest-file",
+ "libc",
+ "recvmsg",
+ "widestring",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1825,9 +1844,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca45419789ae5a7899559e9512e58ca889e41f04f1f2445e9f4b290ceccd1d08"
 
 [[package]]
+name = "rarog-accessibility"
+version = "0.1.0"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
+dependencies = [
+ "rarog-dom",
+ "rarog-layout",
+ "rarog-types",
+]
+
+[[package]]
 name = "rarog-broker"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=331689e7dff02a556d0b96530178def821056e20#331689e7dff02a556d0b96530178def821056e20"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
 dependencies = [
  "rarog-process",
 ]
@@ -1835,7 +1864,7 @@ dependencies = [
 [[package]]
 name = "rarog-compositor"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=331689e7dff02a556d0b96530178def821056e20#331689e7dff02a556d0b96530178def821056e20"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
 dependencies = [
  "rarog-paint",
  "rarog-resources",
@@ -1845,7 +1874,7 @@ dependencies = [
 [[package]]
 name = "rarog-compositor-wgpu"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=331689e7dff02a556d0b96530178def821056e20#331689e7dff02a556d0b96530178def821056e20"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
 dependencies = [
  "rarog-compositor",
  "rarog-paint",
@@ -1856,7 +1885,7 @@ dependencies = [
 [[package]]
 name = "rarog-css"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=331689e7dff02a556d0b96530178def821056e20#331689e7dff02a556d0b96530178def821056e20"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
 dependencies = [
  "cssparser",
  "rarog-dom",
@@ -1866,13 +1895,14 @@ dependencies = [
 [[package]]
 name = "rarog-dom"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=331689e7dff02a556d0b96530178def821056e20#331689e7dff02a556d0b96530178def821056e20"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
 
 [[package]]
 name = "rarog-engine"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=331689e7dff02a556d0b96530178def821056e20#331689e7dff02a556d0b96530178def821056e20"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
 dependencies = [
+ "rarog-accessibility",
  "rarog-compositor",
  "rarog-css",
  "rarog-dom",
@@ -1891,7 +1921,7 @@ dependencies = [
 [[package]]
 name = "rarog-fetch"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=331689e7dff02a556d0b96530178def821056e20#331689e7dff02a556d0b96530178def821056e20"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
 dependencies = [
  "rarog-url",
 ]
@@ -1899,20 +1929,23 @@ dependencies = [
 [[package]]
 name = "rarog-host"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=331689e7dff02a556d0b96530178def821056e20#331689e7dff02a556d0b96530178def821056e20"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
 dependencies = [
  "rarog-broker",
  "rarog-fetch",
  "rarog-ipc",
  "rarog-platform",
  "rarog-process",
+ "rarog-storage",
  "rarog-url",
+ "rarog-websocket",
+ "rarog-workers",
 ]
 
 [[package]]
 name = "rarog-html"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=331689e7dff02a556d0b96530178def821056e20#331689e7dff02a556d0b96530178def821056e20"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
 dependencies = [
  "html5ever",
  "rarog-dom",
@@ -1921,12 +1954,12 @@ dependencies = [
 [[package]]
 name = "rarog-ipc"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=331689e7dff02a556d0b96530178def821056e20#331689e7dff02a556d0b96530178def821056e20"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
 
 [[package]]
 name = "rarog-layout"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=331689e7dff02a556d0b96530178def821056e20#331689e7dff02a556d0b96530178def821056e20"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
 dependencies = [
  "rarog-css",
  "rarog-dom",
@@ -1938,9 +1971,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "rarog-media"
+version = "0.1.0"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
+
+[[package]]
+name = "rarog-media-adapter"
+version = "0.1.0"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
+dependencies = [
+ "rarog-media",
+]
+
+[[package]]
 name = "rarog-paint"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=331689e7dff02a556d0b96530178def821056e20#331689e7dff02a556d0b96530178def821056e20"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
 dependencies = [
  "rarog-layout",
  "rarog-resources",
@@ -1950,26 +1996,41 @@ dependencies = [
 [[package]]
 name = "rarog-platform"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=331689e7dff02a556d0b96530178def821056e20#331689e7dff02a556d0b96530178def821056e20"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
 
 [[package]]
 name = "rarog-platform-windows"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=331689e7dff02a556d0b96530178def821056e20#331689e7dff02a556d0b96530178def821056e20"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
 dependencies = [
  "clipboard-win",
  "font-kit",
+ "interprocess",
  "rarog-compositor",
  "rarog-compositor-wgpu",
  "rarog-host",
+ "rarog-ipc",
+ "rarog-media",
+ "rarog-media-adapter",
  "rarog-platform",
+ "rarog-platform-windows-native",
  "wgpu",
+]
+
+[[package]]
+name = "rarog-platform-windows-native"
+version = "0.1.0"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
+dependencies = [
+ "windows",
+ "windows-core",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "rarog-process"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=331689e7dff02a556d0b96530178def821056e20#331689e7dff02a556d0b96530178def821056e20"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
 dependencies = [
  "rarog-url",
 ]
@@ -1977,7 +2038,7 @@ dependencies = [
 [[package]]
 name = "rarog-resources"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=331689e7dff02a556d0b96530178def821056e20#331689e7dff02a556d0b96530178def821056e20"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
 dependencies = [
  "rarog-types",
 ]
@@ -1985,28 +2046,60 @@ dependencies = [
 [[package]]
 name = "rarog-scheduler"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=331689e7dff02a556d0b96530178def821056e20#331689e7dff02a556d0b96530178def821056e20"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
+
+[[package]]
+name = "rarog-script"
+version = "0.1.0"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
 
 [[package]]
 name = "rarog-scroll"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=331689e7dff02a556d0b96530178def821056e20#331689e7dff02a556d0b96530178def821056e20"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
 dependencies = [
  "rarog-types",
 ]
 
 [[package]]
+name = "rarog-storage"
+version = "0.1.0"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
+dependencies = [
+ "rarog-process",
+ "rarog-url",
+]
+
+[[package]]
 name = "rarog-types"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=331689e7dff02a556d0b96530178def821056e20#331689e7dff02a556d0b96530178def821056e20"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
 
 [[package]]
 name = "rarog-url"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=331689e7dff02a556d0b96530178def821056e20#331689e7dff02a556d0b96530178def821056e20"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
 dependencies = [
  "psl",
  "url",
+]
+
+[[package]]
+name = "rarog-websocket"
+version = "0.1.0"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
+dependencies = [
+ "rarog-url",
+]
+
+[[package]]
+name = "rarog-workers"
+version = "0.1.0"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=55da9d3478cb260614e8788573d4fb4e60b9f592#55da9d3478cb260614e8788573d4fb4e60b9f592"
+dependencies = [
+ "rarog-scheduler",
+ "rarog-script",
+ "rarog-url",
 ]
 
 [[package]]
@@ -2014,6 +2107,12 @@ name = "raw-window-handle"
 version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539"
+
+[[package]]
+name = "recvmsg"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d3edd4d5d42c92f0a659926464d4cce56b562761267ecf0f469d85b7de384175"
 
 [[package]]
 name = "redox_syscall"
@@ -2296,7 +2395,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
 dependencies = [
  "serde_core",
- "serde_derive",
 ]
 
 [[package]]
@@ -2544,9 +2642,9 @@ checksum = "1f3ccbac311fea05f86f61904b462b55fb3df8837a366dfc601a0161d0532f20"
 
 [[package]]
 name = "tokio"
-version = "1.53.1"
+version = "1.54.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "202caea871b69668250d242070849eb495be178ed697a3e98aebce5bc81a0bed"
+checksum = "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3"
 dependencies = [
  "bytes",
  "libc",
@@ -2710,9 +2808,9 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "url"
-version = "2.5.7"
+version = "2.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "08bc136a29a3d1758e07a9cca267be308aeebf5cfd5a10f3f67ab2097683ef5b"
+checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
 dependencies = [
  "form_urlencoded",
  "idna",
@@ -2952,6 +3050,12 @@ dependencies = [
  "thiserror 2.0.20",
  "web-sys",
 ]
+
+[[package]]
+name = "widestring"
+version = "1.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72069c3113ab32ab29e5584db3c6ec55d416895e60715417b5b883a357c3e471"
 
 [[package]]
 name = "winapi"
