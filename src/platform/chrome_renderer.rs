@@ -1,4 +1,4 @@
-use super::chrome_layout::{ChromeFrame, ChromeRect, HEADER_HEIGHT, clipped};
+use super::chrome_layout::{ChromeFrame, ChromeRect, clipped};
 use font_kit::canvas::{Canvas, Format, RasterizationOptions};
 use font_kit::family_name::FamilyName;
 use font_kit::hinting::HintingOptions;
@@ -70,6 +70,7 @@ impl ChromeFont {
 
 struct HeaderImage {
     width: u32,
+    height: u32,
     scale: u32,
     pixels: Vec<u8>,
 }
@@ -78,12 +79,14 @@ impl HeaderImage {
     fn new(frame: &ChromeFrame) -> Self {
         let width = frame.layout.width;
         let scale = frame.layout.scale;
-        let mut pixels = vec![0; (width * HEADER_HEIGHT * scale * 4) as usize];
+        let height = frame.layout.header_height();
+        let mut pixels = vec![0; (width * height * 4) as usize];
         for pixel in pixels.chunks_exact_mut(4) {
             pixel.copy_from_slice(&[BASE[0], BASE[1], BASE[2], 255]);
         }
         Self {
             width,
+            height,
             scale,
             pixels,
         }
@@ -92,7 +95,7 @@ impl HeaderImage {
     fn pixel(&mut self, x: u32, y: u32, color: [u8; 3], alpha: u8) {
         for py in y * self.scale..(y + 1) * self.scale {
             for px in x * self.scale..(x + 1) * self.scale {
-                if px >= self.width || py >= HEADER_HEIGHT * self.scale {
+                if px >= self.width || py >= self.height {
                     continue;
                 }
                 let index = ((py * self.width + px) * 4) as usize;

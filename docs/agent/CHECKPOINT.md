@@ -71,7 +71,8 @@ Branch `product/preview-library` derives from #208 corrected source `ac07f88a8aa
 Candidate adds native History and Bookmarks panels, three entries per page, stable
 entry ID + exact profile mutation revision revalidation, canonical HTTP(S) reopening,
 and Save/Remove on the exact presented committed remote document. Panels close on
-neutral handoffs and do not overlay Web content. Portable layout/paging regression
-and further native smoke coverage required before integration. Keep #208 separate;
+neutral handoffs and do not overlay Web content. Portable layout/paging regression and extended native address smoke exercise Save,
+bookmark reopening, history reopening and Remove through actual chrome hit tests;
+all exact-head checks remain required before integration. Keep #208 separate;
 retarget/reconcile after its protected squash, then verify exact candidate and review.
 No physical Windows or release claim. No new dependencies or upstream changes.

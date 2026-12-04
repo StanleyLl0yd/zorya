@@ -383,7 +383,7 @@ impl ChromeFrame {
         generation: PresentationGeneration,
         cursor: Option<AddressCursor>,
         materialized_tabs: &BTreeSet<TabId>,
-        library: LibraryChrome,
+        library: &LibraryChrome,
     ) -> Option<Self> {
         let snapshot = window.chrome_snapshot()?;
         let tab = snapshot.active_tab();
@@ -605,7 +605,7 @@ mod tests {
             assert!(layout.point(f64::NAN, 0.0).is_none());
         }
         assert!(ChromeLayout::new(100, 800, 1.0).is_none());
-        assert!(ChromeLayout::new(1200, 88, 1.0).is_none());
+        assert!(ChromeLayout::new(1200, HEADER_HEIGHT, 1.0).is_none());
     }
 
     #[test]

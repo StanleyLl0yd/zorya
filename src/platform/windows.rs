@@ -188,25 +188,28 @@ struct PendingWorkerNavigation {
     engine: EngineNavigationRequest,
 }
 
-fn spawn_http_smoke_server() -> Result<String, std::io::Error> {
+fn spawn_http_smoke_server(request_count: usize) -> Result<String, std::io::Error> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let address = listener.local_addr()?;
     thread::Builder::new()
         .name("zorya-http-smoke".into())
         .spawn(move || {
-            let Ok((mut stream, _)) = listener.accept() else {
-                return;
-            };
-            let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-            let mut request = [0_u8; 4096];
-            let _ = stream.read(&mut request);
-            let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                HTTP_SMOKE_BODY.len(),
-                HTTP_SMOKE_BODY
-            );
-            let _ = stream.write_all(response.as_bytes());
-            let _ = stream.flush();
+            for _ in 0..request_count {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    return;
+                };
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+                let mut request = [0_u8; 4096];
+                let _ = stream.read(&mut request);
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    HTTP_SMOKE_BODY.len(),
+                    HTTP_SMOKE_BODY
+                );
+                let _ = stream.write_all(response.as_bytes());
+                let _ = stream.flush();
+            }
         })?;
     Ok(format!("http://{address}/zorya-http-smoke"))
 }
@@ -300,7 +303,8 @@ pub(crate) fn run_with_location(
         mode,
         RunMode::ExitAfterRealHttpNavigation | RunMode::ExitAfterAddressNavigation
     ) {
-        Some(spawn_http_smoke_server()?)
+        let request_count = if mode == RunMode::ExitAfterAddressNavigation { 3 } else { 1 };
+        Some(spawn_http_smoke_server(request_count)?)
     } else {
         None
     };
@@ -642,6 +646,14 @@ struct PendingScroll {
     delta_y: f32,
 }
 
+#[derive(Clone, Copy)]
+enum LibrarySmokeStage {
+    Bookmarks,
+    BookmarkNavigation(EngineCommittedDocumentAuthority),
+    History,
+    HistoryNavigation(EngineCommittedDocumentAuthority),
+}
+
 struct NativeShell {
     browser: BrowserApp,
     browser_window: BrowserWindowId,
@@ -683,6 +695,7 @@ struct NativeShell {
     presented_document: Option<EngineCommittedDocumentAuthority>,
     pending_scroll: Option<PendingScroll>,
     scroll_smoke_pending: bool,
+    library_smoke_stage: Option<LibrarySmokeStage>,
     initial_navigation: Option<NavigationId>,
     restored_reload_pending: bool,
     pending_navigation_cancel: Option<WorkerNavigationTarget>,
@@ -772,6 +785,7 @@ impl NativeShell {
             presented_document: None,
             pending_scroll: None,
             scroll_smoke_pending: false,
+            library_smoke_stage: None,
             initial_navigation: Some(initial_navigation),
             restored_reload_pending: false,
             pending_navigation_cancel: None,
@@ -2945,7 +2959,7 @@ impl NativeShell {
             permit.generation(),
             self.address_cursor,
             &self.materialized_tabs,
-            self.library_chrome()?,
+            &self.library_chrome()?,
         )
         .filter(|frame| frame.tab == permit.tab())
         .ok_or_else(|| "browser chrome does not match the authorized frame".to_string())?;
@@ -3944,6 +3958,143 @@ impl NativeShell {
         }
     }
 
+    fn click_library_smoke_button(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        action: ChromeAction,
+    ) -> Result<(), String> {
+        let frame = self
+            .presented_chrome
+            .as_ref()
+            .ok_or_else(|| "library smoke has no presented chrome".to_string())?;
+        let button = frame
+            .buttons
+            .iter()
+            .find(|button| button.enabled && button.action == action)
+            .ok_or_else(|| "library smoke button is not available".to_string())?;
+        self.cursor_position = Some((
+            f64::from((button.rect.x + 5) * frame.layout.scale),
+            f64::from((button.rect.y + 5) * frame.layout.scale),
+        ));
+        self.handle_chrome_click(event_loop)
+    }
+
+    fn start_library_smoke(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
+        self.scroll_smoke_pending = false;
+        self.click_library_smoke_button(event_loop, ChromeAction::ToggleBookmark(false))?;
+        if self.library_chrome()?.bookmarked != Some(true) {
+            return Err("library smoke did not save the committed page".into());
+        }
+        self.click_library_smoke_button(event_loop, ChromeAction::ToggleLibrary(LibraryKind::Bookmarks))?;
+        self.library_smoke_stage = Some(LibrarySmokeStage::Bookmarks);
+        self.start_frame()
+    }
+
+    fn drive_library_smoke(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        target: AsyncTarget,
+        stage: LibrarySmokeStage,
+    ) -> Result<(), String> {
+        match stage {
+            LibrarySmokeStage::Bookmarks | LibrarySmokeStage::History => {
+                let profile = self.active_profile_id()?;
+                let expected = self
+                    .http_smoke_location
+                    .as_deref()
+                    .ok_or_else(|| "library smoke has no fixture URL".to_string())?;
+                let runtime = &self.profile_runtime;
+                let (kind, id, revision) = match stage {
+                    LibrarySmokeStage::Bookmarks => {
+                        let bookmark = runtime
+                            .active_bookmarks(profile)
+                            .map_err(|error| error.to_string())?
+                            .bookmarks()
+                            .iter()
+                            .find(|bookmark| bookmark.location() == expected)
+                            .ok_or_else(|| "library smoke could not find saved fixture".to_string())?;
+                        (
+                            LibraryKind::Bookmarks,
+                            LibraryEntryId::Bookmark(bookmark.id()),
+                            runtime.bookmarks_mutation_revision(profile).map_err(|error| error.to_string())?,
+                        )
+                    }
+                    LibrarySmokeStage::History => {
+                        let visit = runtime
+                            .active_browsing_history(profile)
+                            .map_err(|error| error.to_string())?
+                            .visits()
+                            .last()
+                            .filter(|visit| visit.location() == expected)
+                            .ok_or_else(|| "library smoke could not find recent fixture visit".to_string())?;
+                        (
+                            LibraryKind::History,
+                            LibraryEntryId::Visit(visit.id()),
+                            runtime.browsing_history_mutation_revision(profile).map_err(|error| error.to_string())?,
+                        )
+                    }
+                    _ => unreachable!("library selection stage"),
+                };
+                let document = self
+                    .presented_document
+                    .ok_or_else(|| "library smoke has no presented document".to_string())?;
+                self.click_library_smoke_button(
+                    event_loop,
+                    ChromeAction::OpenLibraryItem {
+                        selection: LibrarySelection { kind, page: 0 },
+                        id,
+                        revision,
+                    },
+                )?;
+                let navigation = self
+                    .pending_navigation_targets
+                    .get(&self.tab)
+                    .ok_or_else(|| "library smoke did not dispatch navigation".to_string())?
+                    .navigation;
+                self.startup_navigation = Some(navigation);
+                self.http_smoke_committed = false;
+                self.http_smoke_frame = None;
+                self.library_smoke_stage = Some(match kind {
+                    LibraryKind::Bookmarks => LibrarySmokeStage::BookmarkNavigation(document),
+                    LibraryKind::History => LibrarySmokeStage::HistoryNavigation(document),
+                });
+                Ok(())
+            }
+            LibrarySmokeStage::BookmarkNavigation(previous) | LibrarySmokeStage::HistoryNavigation(previous) => {
+                if self.http_smoke_committed && self.http_smoke_frame == Some(target) {
+                    if self.presented_document.is_none_or(|current| current == previous)
+                        || !self.presented_chrome.as_ref().is_some_and(|frame| {
+                            !frame.loading
+                                && Some(frame.address.as_str()) == self.http_smoke_location.as_deref()
+                        })
+                    {
+                        return Err("library smoke did not present a fresh fixture document".into());
+                    }
+                    if matches!(stage, LibrarySmokeStage::BookmarkNavigation(_)) {
+                        self.click_library_smoke_button(event_loop, ChromeAction::ToggleLibrary(LibraryKind::History))?;
+                        self.library_smoke_stage = Some(LibrarySmokeStage::History);
+                        self.start_frame()
+                    } else {
+                        self.click_library_smoke_button(event_loop, ChromeAction::ToggleBookmark(true))?;
+                        if self.library_chrome()?.bookmarked != Some(false) {
+                            return Err("library smoke did not remove the bookmark".into());
+                        }
+                        self.library_smoke_stage = None;
+                        self.shutdown(event_loop);
+                        Ok(())
+                    }
+                } else if self.http_smoke_committed {
+                    self.dispatch_http_smoke_frame()
+                } else {
+                    if self.needs_redraw {
+                        self.request_redraw();
+                    }
+                    Ok(())
+                }
+            }
+        }
+    }
+
     fn start_address_navigation_smoke(
         &mut self,
         event_loop: &ActiveEventLoop,
@@ -4355,6 +4506,10 @@ impl NativeShell {
                                 return;
                             }
                         }
+                        if target.tab == self.tab {
+                            self.presented_document = None;
+                            self.pending_scroll = None;
+                        }
                         let commit = match self.browser.commit_navigation(
                             target.window,
                             target.tab,
@@ -4681,7 +4836,11 @@ impl NativeShell {
                             RunMode::ExitAfterRealHttpNavigation
                                 | RunMode::ExitAfterAddressNavigation
                         ) {
-                            if self.scroll_smoke_pending {
+                            if let Some(stage) = self.library_smoke_stage {
+                                if let Err(error) = self.drive_library_smoke(event_loop, target, stage) {
+                                    self.fail(event_loop, error);
+                                }
+                            } else if self.scroll_smoke_pending {
                                 if !info.scroll_changed {
                                     self.fail(
                                         event_loop,
@@ -4689,7 +4848,9 @@ impl NativeShell {
                                     );
                                     return;
                                 }
-                                self.shutdown(event_loop);
+                                if let Err(error) = self.start_library_smoke(event_loop) {
+                                    self.fail(event_loop, error);
+                                }
                             } else if self.http_smoke_frame == Some(target) {
                                 if self.run_mode == RunMode::ExitAfterAddressNavigation
                                     && !self.presented_chrome.as_ref().is_some_and(|frame| {
