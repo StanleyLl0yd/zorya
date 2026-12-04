@@ -42,6 +42,12 @@ Extract the ZIP and run:
 
 A fresh profile starts from the committed `about:blank` browser state. A profile with a persisted session can restore its committed window/tab order, locations and active selection using fresh process-local browser identities.
 
+The next development candidate adds explicit HTTP(S) startup navigation:
+
+    zorya.exe --open https://example.com/
+
+This opens the requested document in the active startup tab, replacing its automatic restored-page reload while keeping the existing session and history. Input is validated using Rarog's canonical URL parser and the existing persistence size limits. Unsupported schemes, embedded credentials and malformed or oversized input fail before native startup. A failed initial document navigation exits with a generic error. The existing native HTTP smoke now exercises this startup path. This is not a visual address bar and is not available in the historical published 0.1.0 package.
+
 To verify the packaged version without opening a window:
 
     zorya.exe --version

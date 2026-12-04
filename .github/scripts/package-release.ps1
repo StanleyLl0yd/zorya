@@ -10,7 +10,9 @@ param(
 
     [string]$DistDirectory = "dist",
 
-    [switch]$LicensePreflight
+    [switch]$LicensePreflight,
+
+    [string]$InventoryEvidencePath = ""
 )
 
 Set-StrictMode -Version Latest
@@ -306,6 +308,10 @@ function Assert-LicenseInventoryBaseline {
     }
 }
 
+if (-not [string]::IsNullOrWhiteSpace($InventoryEvidencePath) -and -not $LicensePreflight) {
+    throw "inventory evidence output requires license preflight"
+}
+
 if ($Version -notmatch '^[0-9]+[.][0-9]+[.][0-9]+(?:[-+][0-9A-Za-z.-]+)?\z') {
     throw "invalid release version: $Version"
 }
@@ -432,6 +438,16 @@ if ($licenseEvidence.Count -ne $dependencies.Count) {
 }
 
 $licenseInventory = Get-CanonicalLicenseInventory -Evidence $licenseEvidence -Target $TargetTriple
+if ($LicensePreflight -and -not [string]::IsNullOrWhiteSpace($InventoryEvidencePath)) {
+    [System.IO.File]::WriteAllText(
+        [System.IO.Path]::GetFullPath($InventoryEvidencePath),
+        $licenseInventory.Text,
+        [System.Text.UTF8Encoding]::new($false)
+    )
+    if ((Get-LowerSha256 -Path $InventoryEvidencePath) -ne $licenseInventory.Sha256) {
+        throw "retained license inventory evidence does not match the canonical digest"
+    }
+}
 Assert-LicenseInventoryBaseline -Inventory $licenseInventory -Target $TargetTriple
 
 if ($LicensePreflight) {

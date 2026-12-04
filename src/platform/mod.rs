@@ -23,7 +23,11 @@ pub(crate) enum RunMode {
 mod windows;
 
 #[cfg(target_os = "windows")]
-pub(crate) use windows::run;
+pub(crate) use windows::run_with_location;
+
+pub(crate) fn run(mode: RunMode) -> Result<(), Box<dyn std::error::Error>> {
+    run_with_location(mode, None)
+}
 
 #[cfg(not(target_os = "windows"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +45,9 @@ impl fmt::Display for UnsupportedPlatform {
 impl Error for UnsupportedPlatform {}
 
 #[cfg(not(target_os = "windows"))]
-pub(crate) fn run(_mode: RunMode) -> Result<(), Box<dyn Error>> {
+pub(crate) fn run_with_location(
+    _mode: RunMode,
+    _location: Option<String>,
+) -> Result<(), Box<dyn Error>> {
     Err(Box::new(UnsupportedPlatform))
 }

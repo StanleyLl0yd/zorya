@@ -21,6 +21,19 @@ The first product target is Windows 10/11. Linux CI is a portability guard for n
 
 Do not claim production readiness, broad site compatibility, security hardening, privacy guarantees or performance leadership beyond what current evidence supports.
 
+## Product-oriented execution and continuity
+
+Follow [docs/DEVELOPMENT_STRATEGY.md](docs/DEVELOPMENT_STRATEGY.md) and reconcile
+[docs/agent/CHECKPOINT.md](docs/agent/CHECKPOINT.md) with the actual protected main, branches,
+PRs and CI at session start. Measure progress in working browser scenarios and release readiness,
+not milestone, abstraction, test or document counts. Prefer coherent end-to-end feature slices.
+Unrelated safe browser UI and product work may proceed while an upstream feature is blocked;
+keep unsupported privileged operations explicitly denied. Do not waive mandatory security,
+audit, verification, release, ownership or data-integrity requirements. Do not modify the
+Rarog repository or its implementation without explicit authorization. Preserve completed
+work and update the checkpoint at meaningful boundaries; do not repeatedly restart full audits
+unless requested or required by policy. See the roadmap for current release acceptance criteria.
+
 ## Read before changing architecture
 
 Before changing durable product architecture, inspect:

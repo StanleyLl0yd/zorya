@@ -40,9 +40,18 @@ fn main() -> ExitCode {
         (Some(argument), None) if argument == "--native-bookmark-toggle-remove-smoke" => {
             finish(zorya::run_native_bookmark_toggle_remove_smoke())
         }
+        (Some(argument), Some(location)) if argument == "--open" && arguments.next().is_none() => {
+            match location.into_string() {
+                Ok(location) => finish(zorya::run_open(&location)),
+                Err(_) => {
+                    eprintln!("zorya: the startup URL must be valid Unicode");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         (None, None) => finish(zorya::run()),
         _ => {
-            eprintln!("zorya: unsupported command-line arguments");
+            eprintln!("zorya: unsupported command-line arguments; use --open <http(s) URL>");
             ExitCode::FAILURE
         }
     }

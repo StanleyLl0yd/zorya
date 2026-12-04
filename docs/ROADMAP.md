@@ -1,6 +1,60 @@
 # Zorya Roadmap
 
 The roadmap tracks browser-product work. Web-engine milestones remain in the Rarog repository.
+[Development strategy](DEVELOPMENT_STRATEGY.md) and [current checkpoint](agent/CHECKPOINT.md) govern execution.
+
+## Release objectives and active priorities
+
+Engineering workstream labels Z0–Z5 below preserve existing implementation history and
+constraints; they are not sequential release gates for unrelated safe work. Z4 remains open.
+Product readiness is judged by actual observed browser behavior.
+
+### Next Technical Preview — active
+
+The historical 0.1.0 prerelease remains immutable. The next preview must provide a practical
+experimental Windows 10/11 browsing workflow within a declared supported scope:
+
+- Security maintenance: resolve all blocking RustSec findings, retain the locked graph, review
+  Windows license inventory, verify protected main and full release-candidate gates.
+- Real document navigation: explicit launch URL, visible editable address bar, visible tab strip,
+  usable new/select/close tabs, back/forward/reload/stop, loading/error state.
+- Connect existing profile/session/history/bookmark functionality to native user controls.
+- Use only reviewed Rarog interfaces for real Web input, links, scrolling, forms and resources.
+  Unsupported engine-dependent operations remain explicitly unavailable. Verify actual supported
+  behavior with native fixtures and representative Web scenarios.
+- Release only from a green exact main, with the established provenance, digest, license,
+  attestation and packaging gates, accurate limitations and Windows verification.
+
+First slice: explicit startup HTTP(S) navigation through the existing native worker.
+Next independently executable slice: native browser-owned address entry and tab/navigation controls.
+In parallel, resolve dependency gates and assess an exact verified Rarog integration update.
+Clipboard (#202, upstream #352), missing engine input/title/device-recovery contracts and other
+unavailable engine features block their own capabilities, not unrelated product work.
+
+### Alpha
+
+Verify a declared set of ordinary browsing scenarios: complete basic chrome, interactive pages,
+common supported forms/authentication, cookies/storage, profile and settings management, history,
+bookmarks, sessions, secure downloads, crash recovery, trusted permission mediation where supported,
+process/capability enforcement, accessible controls, GPU recovery, installation/update and physical
+Windows 10/11 runs. Require measured compatibility and independent security verification.
+
+### Beta
+
+Expand verified real-site and Web-app compatibility, media, storage and background operations.
+Verify mature downloads/permissions, profile isolation, private browsing guarantees, accessibility,
+DPI/multi-monitor behavior, signed builds, reliable updates, crash recovery, stress and sustained
+use, performance and memory. No unsupported readiness claims.
+
+### Release
+
+Stable supported browsing scope, measured compatibility, no unresolved release-blocking security,
+correctness, privacy or data-integrity defects, tested migration and recovery, secure installation
+and updates, reproducible verified artifacts, representative workload reliability and resource
+measurements, accessible controls and documented support limits. Complete required audits and
+release gates before publishing.
+
+## Engineering workstreams
 
 ## Z0 — Bootstrap
 

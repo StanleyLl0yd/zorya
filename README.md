@@ -17,7 +17,7 @@ Zorya is an experimental desktop browser written in Rust. Its product goals are 
 The first release-quality target is **Windows 10/11**. Zorya uses Rarog for Web-platform semantics and rendering:
 https://github.com/StanleyLl0yd/rarog
 
-The repository has implemented and verified the Z0 bootstrap, Z1 native-shell, Z2 navigation/tabs and Z3 browser-profile milestones. Z4 feature work is not part of the current post-Z3 state. Zorya is still experimental and is not yet a general-purpose or production-ready browser.
+Z0–Z3 provide verified engineering foundations, including native-shell, navigation and profile integration. Z4 security integration is ongoing; independently safe product work proceeds in parallel. The next objective is a more usable Technical Preview, not completion of every internal workstream. Zorya is experimental and not a general-purpose or production-ready browser.
 
 ## Repository responsibility
 
@@ -60,7 +60,7 @@ Z3 adds a bounded profile I/O worker and lock-owned, versioned persistence for t
                               v
                  Rarog compositor / DX12
 
-The native shell still does not render the full browser chrome/tab-strip/address-bar UX. Browser accelerators and browser-owned navigation commands exist, but Web-content keyboard/pointer/IME input remains blocked on a supported Rarog View input contract. Page-title observation also remains blocked on a supported Rarog contract, so bookmarks currently persist an empty title. Downloads, broader bookmark/profile/settings UX, installer/updater and full GPU device-loss recovery remain future work.
+The development branch adds an explicit command-line HTTP(S) startup navigation through the existing active-tab Host/Fetch path. It is not a visual address bar. The native shell still does not render the full browser chrome/tab-strip/address-bar UX. Browser accelerators and browser-owned navigation commands exist, but Web-content keyboard/pointer/IME input remains blocked on a supported Rarog View input contract. Page-title observation also remains blocked on a supported Rarog contract, so bookmarks currently persist an empty title. Downloads, broader bookmark/profile/settings UX, installer/updater and full GPU device-loss recovery remain future work.
 
 Current tracked upstream boundaries include:
 
@@ -80,6 +80,7 @@ Requirements:
     cargo test --locked
     cargo build --locked --bin zorya
     cargo run --locked
+    cargo run --locked -- --open https://example.com/
     cargo run --locked -- --version
     cargo run --locked -- --native-smoke
     cargo run --locked -- --native-http-navigation-smoke
@@ -109,7 +110,9 @@ See `docs/DEPENDENCIES.md`.
 ## Project documents
 
 - `docs/ARCHITECTURE.md` — ownership and trust boundaries;
-- `docs/ROADMAP.md` — product milestones;
+- `docs/ROADMAP.md` — release-oriented product milestones;
+- `docs/DEVELOPMENT_STRATEGY.md` — product execution strategy;
+- `docs/agent/CHECKPOINT.md` — current implementation and verification checkpoint;
 - `docs/RELEASING.md` — release-candidate and publication gates;
 - `docs/BRANDING.md` — project icon, palette and visual-language rules;
 - `AGENTS.md` — mandatory rules for automated coding agents;

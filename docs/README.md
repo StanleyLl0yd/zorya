@@ -14,7 +14,9 @@ Zorya documentation follows the same principle as the browser architecture: prod
 
 - [Architecture](ARCHITECTURE.md) — browser/Rarog ownership and trust boundaries.
 - [Z4 security boundaries](Z4_SECURITY_BOUNDARIES.md) — current product-side process, Host-authority and remote-content policy boundaries.
-- [Roadmap](ROADMAP.md) — product milestones and current blockers.
+- [Roadmap](ROADMAP.md) — release objectives, engineering workstreams and current blockers.
+- [Development strategy](DEVELOPMENT_STRATEGY.md) — product-oriented execution.
+- [Current checkpoint](agent/CHECKPOINT.md) — live branches, verification and next actions.
 - [Dependencies](DEPENDENCIES.md) — pinned Rarog and dependency discipline.
 - [Releasing](RELEASING.md) — candidate and publication gates.
 - [Branding](BRANDING.md) — canonical mark, palette and visual-language rules.

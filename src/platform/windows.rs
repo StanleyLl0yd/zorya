@@ -282,12 +282,19 @@ fn record_profile_navigation_at(
         })
 }
 
-pub(crate) fn run(mode: RunMode) -> Result<(), Box<dyn Error>> {
+pub(crate) fn run_with_location(
+    mode: RunMode,
+    location: Option<String>,
+) -> Result<(), Box<dyn Error>> {
     let http_smoke_location = if mode == RunMode::ExitAfterRealHttpNavigation {
         Some(spawn_http_smoke_server()?)
     } else {
         None
     };
+    let startup_location = location
+        .or_else(|| http_smoke_location.clone())
+        .map(|location| crate::validate_startup_location(&location))
+        .transpose()?;
     let mut browser = BrowserApp::bootstrap()?;
     let browser_window = browser
         .windows()
@@ -329,6 +336,7 @@ pub(crate) fn run(mode: RunMode) -> Result<(), Box<dyn Error>> {
         profile_worker,
         initial_profile_selection,
         profiles_root,
+        startup_location,
         http_smoke_location,
     };
     let mut shell = NativeShell::new(startup, proxy, mode);
@@ -565,6 +573,7 @@ struct NativeShellStartup {
     profile_worker: ProfileWorker,
     initial_profile_selection: ProfileSelectionIntent,
     profiles_root: PathBuf,
+    startup_location: Option<String>,
     http_smoke_location: Option<String>,
 }
 
@@ -603,8 +612,9 @@ struct NativeShell {
     initial_navigation: Option<NavigationId>,
     restored_reload_pending: bool,
     pending_navigation_cancel: Option<WorkerNavigationTarget>,
+    startup_location: Option<String>,
     http_smoke_location: Option<String>,
-    http_smoke_navigation: Option<NavigationId>,
+    startup_navigation: Option<NavigationId>,
     http_smoke_committed: bool,
     http_smoke_frame: Option<AsyncTarget>,
     proxy: EventLoopProxy<WorkerEvent>,
@@ -641,6 +651,7 @@ impl NativeShell {
             profile_worker,
             initial_profile_selection,
             profiles_root,
+            startup_location,
             http_smoke_location,
         } = startup;
         Self {
@@ -680,8 +691,9 @@ impl NativeShell {
             initial_navigation: Some(initial_navigation),
             restored_reload_pending: false,
             pending_navigation_cancel: None,
+            startup_location,
             http_smoke_location,
-            http_smoke_navigation: None,
+            startup_navigation: None,
             http_smoke_committed: false,
             http_smoke_frame: None,
             proxy,
@@ -2712,24 +2724,31 @@ impl NativeShell {
         Ok(())
     }
 
-    fn start_http_smoke_navigation(&mut self) -> Result<(), String> {
-        if self.run_mode != RunMode::ExitAfterRealHttpNavigation {
-            return Err("HTTP navigation smoke started outside its run mode".into());
+    fn start_startup_navigation(&mut self) -> Result<bool, String> {
+        let Some(location) = self.startup_location.take() else {
+            return self.start_restored_reload_if_ready();
+        };
+        if !self.worker_ready
+            || self.profile_transition_in_progress()
+            || !self.materialized_tabs.contains(&self.tab)
+            || self
+                .browser
+                .window(self.browser_window)
+                .and_then(|window| window.active_tab_id())
+                != Some(self.tab)
+        {
+            return Err("startup navigation has no current active View".into());
         }
-        if self.http_smoke_navigation.is_some() {
-            return Err("HTTP navigation smoke is already running".into());
-        }
-        let location = self
-            .http_smoke_location
-            .clone()
-            .ok_or_else(|| "HTTP navigation smoke server is unavailable".to_string())?;
+
+        // An explicit launch replaces the restored tab's reload, not its history or other tabs.
+        self.restored_reload_pending = false;
         let start = self
             .browser
             .begin_navigation(self.browser_window, self.tab, location)
-            .map_err(|error| format!("failed to begin HTTP smoke navigation: {error}"))?;
+            .map_err(|error| format!("failed to begin startup navigation: {error}"))?;
         let navigation = self.dispatch_navigation_start(self.tab, start)?;
-        self.http_smoke_navigation = Some(navigation);
-        Ok(())
+        self.startup_navigation = Some(navigation);
+        Ok(true)
     }
 
     fn request_redraw(&self) {
@@ -2762,7 +2781,7 @@ impl NativeShell {
     }
 
     fn start_frame(&mut self) -> Result<(), String> {
-        if !self.worker_ready {
+        if !self.worker_ready || self.startup_navigation.is_some() {
             return Ok(());
         }
         if self.pending_frame.is_pending()
@@ -3314,7 +3333,10 @@ impl NativeShell {
         if is_synthetic || event.state != ElementState::Pressed || event.repeat {
             return Ok(());
         }
-        if self.profile_transition_in_progress() {
+        if !self.worker_ready
+            || self.startup_navigation.is_some()
+            || self.profile_transition_in_progress()
+        {
             return Ok(());
         }
         if self.modifiers.alt_key()
@@ -3526,7 +3548,7 @@ impl NativeShell {
                         }
                         self.worker_ready = true;
                         self.needs_redraw = true;
-                        match self.start_restored_reload_if_ready() {
+                        match self.start_startup_navigation() {
                             Ok(true) => {}
                             Ok(false) => self.request_redraw(),
                             Err(error) => self.fail(event_loop, error),
@@ -3583,7 +3605,10 @@ impl NativeShell {
                         status,
                         source_bytes,
                     } => {
-                        if self.http_smoke_navigation == Some(target.navigation) {
+                        let startup = self.startup_navigation == Some(target.navigation);
+                        let http_smoke =
+                            startup && self.run_mode == RunMode::ExitAfterRealHttpNavigation;
+                        if http_smoke {
                             let expected = self.http_smoke_location.as_deref();
                             if status != 200
                                 || source_bytes == 0
@@ -3622,7 +3647,10 @@ impl NativeShell {
                             return;
                         }
                         self.clear_navigation_target_if_current(target);
-                        if self.http_smoke_navigation == Some(target.navigation) {
+                        if startup {
+                            self.startup_navigation = None;
+                        }
+                        if http_smoke {
                             self.http_smoke_committed = true;
                             if let Err(error) = self.dispatch_http_smoke_frame() {
                                 self.fail(event_loop, error);
@@ -3646,11 +3674,9 @@ impl NativeShell {
                             return;
                         }
                         self.clear_navigation_target_if_current(target);
-                        if self.http_smoke_navigation == Some(target.navigation) {
-                            self.fail(
-                                event_loop,
-                                format!("HTTP smoke navigation failed: {message}"),
-                            );
+                        if self.startup_navigation == Some(target.navigation) {
+                            self.startup_navigation = None;
+                            self.fail(event_loop, "startup navigation failed");
                             return;
                         }
                         self.needs_redraw = true;
@@ -3890,10 +3916,8 @@ impl NativeShell {
                                 if let Err(error) = self.dispatch_http_smoke_frame() {
                                     self.fail(event_loop, error);
                                 }
-                            } else if self.http_smoke_navigation.is_none() {
-                                if let Err(error) = self.start_http_smoke_navigation() {
-                                    self.fail(event_loop, error);
-                                }
+                            } else if self.startup_navigation.is_none() {
+                                self.fail(event_loop, "HTTP startup navigation was not dispatched");
                             } else if self.needs_redraw {
                                 self.request_redraw();
                             }
