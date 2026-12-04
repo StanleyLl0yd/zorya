@@ -109,6 +109,12 @@ A new-document commit truncates only the forward portion after the current entry
 
 Locations stored in this product model are browser display/history strings. They are not canonical URL, origin, site or authorization identities and must never be used for Web security decisions. Rarog remains authoritative for those semantics. General HTTP(S) navigation now crosses the supported Rarog Fetch/navigation boundary: Zorya supplies only the transport capability, while Rarog owns Fetch policy and navigation completion. Zorya does not turn network responses into documents by calling `load_html`.
 
+### Native browser chrome
+
+The next Technical Preview candidate composes two disjoint pixel regions on the existing Rarog-created WGPU 26 DX12 device. Zorya owns the bounded chrome texture, system-font rasterization and native control hit testing; Rarog owns the Web staging texture and document rendering. The worker renders the Web viewport at window height minus the chrome height. Composition sets both viewport and scissor for each region and verifies the Web texture dimensions; it never submits browser controls through a Web display list. A single presentation submits both regions together. The existing whole-window neutral handoff remains in effect for tab changes and profile replacement.
+
+The UI projects browser model snapshots into immutable chrome frames bound to the exact profile, tab and presentation generation. Clicks are resolved only against a successfully presented frame with current geometry and ownership. A single deferred action may wait for an in-flight frame and is revalidated before execution; the worker acknowledges consumption of a queued navigation command before a new redraw can occupy the same bounded command slot. Address text remains browser-owned, bounded and editable independently of the visible document. The separate Page status row is derived on the render worker from Rarog's live committed source or internal-page authority. Neither display strings nor edited/pending URLs become security decisions. Unsupported Clipboard and Web input stay denied.
+
 ### Privileged address-bar state
 
 Address-bar editing is window-owned privileged chrome state, not part of the Web document and not a property of a Rarog View. `AddressBarState` binds an active edit to the stable `TabId` that was active when editing began. Switching away from that tab or closing it cancels the edit so unfinished chrome input cannot later target another tab by position.

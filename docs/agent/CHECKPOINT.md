@@ -47,7 +47,9 @@ status row uses the current Rarog Host-minted canonical Origin rather than the a
 Only three direct Windows dependency edges were added, no package version changed.
 Root Cargo.lock edges are edited; require Cargo --locked validation and unchanged mandatory
 license inventory. Windows compilation, formatting, native smoke and exact-head verification
-remain pending. Native address smoke mode added; wire into CI and RC. 
+remain pending. Native address smoke is wired into developer CI, Windows RC and release
+verification, with isolated profile state. A bounded command-dispatch acknowledgement
+prevents chrome redraw from racing an occupied navigation command slot. 
 Next: finish verification and fix findings; explicitly test click/keyboard and actual
 real-machine rendering. Restored unmaterialized tabs remain unavailable, no clipboard,
 IME, Web input or accessibility claim. Preserve MSRV 1.85, unsafe_code = "forbid",

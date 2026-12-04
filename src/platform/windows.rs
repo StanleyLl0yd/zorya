@@ -391,6 +391,9 @@ enum WorkerEvent {
         target: WorkerNavigationTarget,
         outcome: WorkerNavigationOutcome,
     },
+    NavigationDispatchAccepted {
+        target: WorkerNavigationTarget,
+    },
     NavigationCancelFinished {
         target: WorkerNavigationTarget,
         result: Result<bool, String>,
@@ -636,6 +639,7 @@ struct NativeShell {
     initial_navigation: Option<NavigationId>,
     restored_reload_pending: bool,
     pending_navigation_cancel: Option<WorkerNavigationTarget>,
+    pending_navigation_dispatch: Option<WorkerNavigationTarget>,
     startup_location: Option<String>,
     http_smoke_location: Option<String>,
     startup_navigation: Option<NavigationId>,
@@ -720,6 +724,7 @@ impl NativeShell {
             initial_navigation: Some(initial_navigation),
             restored_reload_pending: false,
             pending_navigation_cancel: None,
+            pending_navigation_dispatch: None,
             startup_location,
             http_smoke_location,
             startup_navigation: None,
@@ -1455,6 +1460,7 @@ impl NativeShell {
         self.rapid_smoke_tabs.clear();
         self.restore_focus_after_activation = false;
         self.pending_navigation_cancel = None;
+        self.pending_navigation_dispatch = None;
         self.pending_frame.invalidate();
         self.pending_surface.invalidate();
         self.pending_chrome_frame = None;
@@ -1491,6 +1497,7 @@ impl NativeShell {
             || self.pending_tab_create.is_some()
             || self.pending_view_close.is_some()
             || self.pending_navigation_cancel.is_some()
+            || self.pending_navigation_dispatch.is_some()
             || !self.pending_navigation_targets.is_empty()
             || self.presentation.pending_activation().is_some()
             || self.pending_target_permit.is_some()
@@ -2706,7 +2713,7 @@ impl NativeShell {
         start: NavigationStart,
     ) -> Result<NavigationId, String> {
         let navigation = start.intent().id();
-        if self.profile_transition_in_progress() {
+        if self.profile_transition_in_progress() || self.pending_navigation_dispatch.is_some() {
             let _ = self.browser.fail_navigation(
                 self.browser_window,
                 tab,
@@ -2733,7 +2740,8 @@ impl NativeShell {
             return Err(error);
         }
         self.pending_navigation_targets.insert(tab, target);
-        self.redraw_chrome();
+        self.pending_navigation_dispatch = Some(target);
+        self.needs_redraw = true;
         Ok(navigation)
     }
 
@@ -2827,6 +2835,8 @@ impl NativeShell {
             || self.pending_surface.is_pending()
             || self.pending_tab_create.is_some()
             || self.pending_chrome_action.is_some()
+            || self.pending_navigation_dispatch.is_some()
+            || self.pending_navigation_cancel.is_some()
         {
             self.needs_redraw = true;
             return Ok(());
@@ -3399,6 +3409,7 @@ impl NativeShell {
             || self.pending_view_close.is_some()
             || self.pending_target_permit.is_some()
             || self.pending_navigation_cancel.is_some()
+            || self.pending_navigation_dispatch.is_some()
             || self.presentation.pending_activation().is_some()
             || self.presentation.content() != WebContentPresentation::Tab(self.tab)
             || self.window.as_ref().and_then(|window| window.is_visible()) != Some(true)
@@ -3947,6 +3958,9 @@ impl NativeShell {
                 }
             }
             WorkerEvent::NavigationFinished { target, outcome } => {
+                if self.pending_navigation_dispatch == Some(target) {
+                    self.pending_navigation_dispatch = None;
+                }
                 if let WorkerNavigationOutcome::InternalFailure { message } = &outcome {
                     self.fail(
                         event_loop,
@@ -4099,6 +4113,14 @@ impl NativeShell {
                         event_loop,
                         format!("failed to reset native profile session: {error}"),
                     ),
+                }
+            }
+            WorkerEvent::NavigationDispatchAccepted { target } => {
+                if self.pending_navigation_dispatch == Some(target) {
+                    self.pending_navigation_dispatch = None;
+                    if self.needs_redraw {
+                        self.request_redraw();
+                    }
                 }
             }
             WorkerEvent::NavigationCancelFinished { target, result } => {
@@ -4625,6 +4647,7 @@ impl NativeShell {
         self.address_cursor = None;
         self.pending_profile_session_reset.invalidate();
         self.pending_navigation_cancel = None;
+        self.pending_navigation_dispatch = None;
         self.http_smoke_frame = None;
         self.pending_target_permit = None;
         self.surface_recovery_permit = None;
@@ -4948,6 +4971,14 @@ fn render_worker_main(
                     }
                 }
                 WorkerCommand::BeginNavigation { target, location } => {
+                    // The single command slot is now free. Do not enqueue a redraw
+                    // from the UI until the exact navigation dispatch is accepted.
+                    if proxy
+                        .send_event(WorkerEvent::NavigationDispatchAccepted { target })
+                        .is_err()
+                    {
+                        return;
+                    }
                     if location == START_LOCATION {
                         let outcome = match worker.load_local_navigation(target) {
                             Ok(()) => WorkerNavigationOutcome::Committed {

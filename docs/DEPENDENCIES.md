@@ -12,6 +12,8 @@ The dependency is pinned to exact commit:
 
 `rarog-compositor`, `rarog-engine`, `rarog-fetch`, `rarog-host`, `rarog-types`, and `rarog-url` are portable integration dependencies. On Windows, Zorya additionally uses `rarog-compositor-wgpu` and `rarog-platform-windows` for the public GPU/presentation boundary. Every Rarog crate uses the same exact revision.
 
+Windows browser chrome directly uses the already resolved `wgpu 26.0.1`, `font-kit 0.14.3` and `pathfinder_geometry 0.5.1` packages. It shares the existing DX12 device and uses installed system fonts through safe APIs; no second GPU stack, new package versions or bundled font files are introduced. The root lockfile edges must pass Cargo locked validation and the unchanged Windows license-inventory baseline.
+
 The native Windows shell also uses exact `winit = 0.30.13` and `pollster = 0.4.0`, matching the supported Rarog host boundary used by Zorya. `winit` is restricted to the Windows platform adapter and does not become browser-model identity. Safe winit window-handle access is thread-affine on Windows, so Rarog native-surface creation/replacement is performed on the event-loop thread while GPU-device initialization stays on the worker. `pollster` is used only on the render worker, never to block the UI event loop.
 
 Do not change any Rarog dependency to a floating main or branch dependency.

@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - ".github/scripts/package-release.ps1"
+      - ".github/scripts/smoke-address-navigation.ps1"
       - ".github/workflows/release-candidate.yml"
       - ".github/workflows/release.yml"
       - "Cargo.lock"
@@ -187,6 +188,13 @@ jobs:
           if ($process.ExitCode -ne 0) {
             throw "release HTTP navigation smoke test failed with exit code $($process.ExitCode)"
           }
+      - name: Smoke test release address entry and navigation
+        shell: pwsh
+        run: |
+          & ".github/scripts/smoke-address-navigation.ps1" `
+            -Executable (Join-Path "target/release" "zorya.exe") `
+            -ScratchRoot (Join-Path $env:RUNNER_TEMP "zorya-address-release")
+
       - name: Smoke test release native profile cycle
         shell: pwsh
         run: |
@@ -365,6 +373,10 @@ jobs:
           if ($process.ExitCode -ne 0) {
             throw "packaged HTTP navigation smoke test failed with exit code $($process.ExitCode)"
           }
+
+          & ".github/scripts/smoke-address-navigation.ps1" `
+            -Executable $packagedExecutable `
+            -ScratchRoot (Join-Path $env:RUNNER_TEMP "zorya-address-package")
 
           $profileCycleSmokeRoot = Join-Path $env:RUNNER_TEMP "zorya-profile-cycle-package"
           if (Test-Path -LiteralPath $profileCycleSmokeRoot) {

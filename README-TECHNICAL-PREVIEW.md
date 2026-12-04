@@ -22,7 +22,7 @@ This package is an experimental Windows build of Zorya, a desktop browser powere
 
 ## Known limitations
 
-- The full visual browser chrome, tab strip and normal address-bar UI are not rendered yet; current browser interaction is primarily through native-window behavior and keyboard commands.
+- The next development candidate has basic browser-owned address entry, tab strip and navigation controls. Full editing, accessibility, clipboard, IME, tab reorder and activation of unmaterialized restored tabs remain unavailable; the historical 0.1.0 ZIP has no visual chrome.
 - Web-content keyboard, pointer, wheel and IME input are not wired yet because the supported Rarog View input-dispatch contract is still pending.
 - Page-title observation is not wired yet, so current committed-page bookmarks use an empty title.
 - Full GPU device-loss recovery is not available yet pending a stable Rarog recovery contract.
@@ -46,7 +46,9 @@ The next development candidate adds explicit HTTP(S) startup navigation:
 
     zorya.exe --open https://example.com/
 
-This opens the requested document in the active startup tab, replacing its automatic restored-page reload while keeping the existing session and history. Input is validated using Rarog's canonical URL parser and the existing persistence size limits. Unsupported schemes, embedded credentials and malformed or oversized input fail before native startup. A failed initial document navigation exits with a generic error. The existing native HTTP smoke now exercises this startup path. This is not a visual address bar and is not available in the historical published 0.1.0 package.
+This opens the requested document in the active startup tab, replacing its automatic restored-page reload while keeping the existing session and history. Input is validated using Rarog's canonical URL parser and the existing persistence size limits. Unsupported schemes, embedded credentials and malformed or oversized input fail before native startup. A failed initial document navigation exits with a generic error. The existing native HTTP smoke exercises this startup path. The historical published 0.1.0 package does not support this option.
+
+In the next candidate, click the address field or press Ctrl+L, enter an absolute HTTP(S) URL and press Enter. Escape cancels editing. Basic ASCII address editing, clickable tab selection/new/close and Back/Forward/Reload/Stop use the same product navigation state. The independent page-Origin row reflects the actual committed Rarog document, not an edited or pending address. The native address smoke exercises field hit testing, rejection of an unsupported scheme, HTTP navigation and post-commit presentation.
 
 To verify the packaged version without opening a window:
 
@@ -64,7 +66,7 @@ The release candidate is built with Cargo's release profile and must pass:
 - release build and exact version check;
 - the real native-window/Rarog/DX12 smoke path;
 - native tab activation, close and rapid-supersession smokes;
-- real HTTP navigation smoke coverage;
+- real HTTP startup and browser address-entry navigation smoke coverage;
 - profile-cycle and persisted color-scheme smokes;
 - two-run bookmark and session-restore persistence/reload smokes;
 - committed-page bookmark-toggle persistence/reload coverage;
