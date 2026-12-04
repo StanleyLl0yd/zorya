@@ -11,8 +11,8 @@ Published v0.1.0 remains immutable. No Alpha or general Web compatibility claim.
   exact HEAD `fe30c705c9ce354168ba0d0f61d883b8b9a5d7f9` 12/12 checks PASS,
   main tree identical to reviewed head. CI 47328961753, Security 47328961741,
   RC 47328961744, CodeQL 47328961813, Dependency Review 47328961769.
-- Main independent push runs: CI 47329895792 running, Security 47329895809 PASS,
-  RC 47329895795 PASS, CodeQL 47329895801 PASS. Read current exact-main evidence.
+- Main independent push runs: CI 47329895792 PASS, Security 47329895809 PASS,
+  RC 47329895795 PASS, CodeQL 47329895801 PASS. All four exact-main workflows PASS.
 - Rarog #356 merged signed `55da9d3478cb260614e8788573d4fb4e60b9f592`;
   exact upstream main CI 47326451178, Security 47326451208, RustSec 47326451230,
   CodeQL 47326451157, Repository Full Audit 47326451108 all PASS.
