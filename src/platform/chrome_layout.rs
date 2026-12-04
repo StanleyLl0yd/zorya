@@ -1,7 +1,7 @@
 use crate::{
     BookmarkId, BookmarksSnapshot, BrowserWindow, BrowsingHistorySnapshot, BrowsingHistoryVisitId,
-    ColorSchemePreference, PresentationGeneration, ProfileCatalogEntry, ProfileId, ProfileStorageId,
-    ReloadControl, TabId,
+    ColorSchemePreference, PresentationGeneration, ProfileCatalogEntry, ProfileId,
+    ProfileStorageId, ReloadControl, TabId,
 };
 use std::collections::BTreeSet;
 
@@ -645,10 +645,7 @@ impl ChromeFrame {
                 );
             }
             for (index, entry) in library.entries.iter().enumerate() {
-                let label = clipped(
-                    &entry.text,
-                    width.saturating_sub(20) as usize / CELL_WIDTH,
-                );
+                let label = clipped(&entry.text, width.saturating_sub(20) as usize / CELL_WIDTH);
                 add(
                     ChromeRect::new(
                         4,
@@ -766,7 +763,13 @@ mod tests {
             kind: LibraryKind::History,
             page: 0,
         };
-        let library = LibraryChrome::new(window, Some(selection), (&history, 7), (&bookmarks, 9), test_profile());
+        let library = LibraryChrome::new(
+            window,
+            Some(selection),
+            (&history, 7),
+            (&bookmarks, 9),
+            test_profile(),
+        );
         assert_eq!(library.entries.len(), LIBRARY_ROWS);
         assert!(library.can_next);
         assert!(!library.can_previous);
@@ -793,7 +796,13 @@ mod tests {
             page: 1,
             ..selection
         };
-        let library = LibraryChrome::new(window, Some(selection), (&history, 7), (&bookmarks, 9), test_profile());
+        let library = LibraryChrome::new(
+            window,
+            Some(selection),
+            (&history, 7),
+            (&bookmarks, 9),
+            test_profile(),
+        );
         assert_eq!(library.resolve(first), None);
         assert_eq!(library.entries.len(), 2);
         assert!(library.can_previous);
@@ -804,7 +813,13 @@ mod tests {
             page: 0,
             ..selection
         };
-        let library = LibraryChrome::new(window, Some(selection), (&history, 8), (&bookmarks, 9), test_profile());
+        let library = LibraryChrome::new(
+            window,
+            Some(selection),
+            (&history, 8),
+            (&bookmarks, 9),
+            test_profile(),
+        );
         assert!(!library.entries[0].enabled);
         assert_eq!(library.resolve(library.entries[0].action), None);
         assert_eq!(library.resolve(first), None);
@@ -876,7 +891,10 @@ mod tests {
         assert!(!refreshed.allows_profile_selection(action));
         let next = LibraryChrome::new(
             window,
-            Some(LibrarySelection { page: 1, ..selection }),
+            Some(LibrarySelection {
+                page: 1,
+                ..selection
+            }),
             (&history, 0),
             (&bookmarks, 0),
             make_profile(1),

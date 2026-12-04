@@ -21,8 +21,7 @@ use crate::{
     ProfileCatalogCreateIntent, ProfileCatalogDiscoverIntent, ProfileCatalogEntry,
     ProfileHistorySavePolicy, ProfileHistorySaveScheduler, ProfileHistorySaveUrgency, ProfileId,
     ProfileLock, ProfileLockOwner, ProfilePreparationError, ProfileRuntime, ProfileRuntimeError,
-    ProfileSelectionIntent,
-    ProfileSessionRestoreSavePolicy, ProfileSessionRestoreSaveScheduler,
+    ProfileSelectionIntent, ProfileSessionRestoreSavePolicy, ProfileSessionRestoreSaveScheduler,
     ProfileSessionRestoreSaveUrgency, ProfileSessionRestoreSync, ProfileSettingsSavePolicy,
     ProfileSettingsSaveScheduler, ProfileSettingsSaveUrgency, ProfileStorageId, ProfileWorker,
     ProfileWorkerCompletion, TabActivationStart, TabCloseStart, TabCycleDirection, TabId,
@@ -2336,9 +2335,13 @@ impl NativeShell {
                     Err(error) => {
                         let recoverable_catalog_failure = !self.shutdown_requested
                             && self.profile_runtime.active_profile().is_some()
-                            && self.profile_runtime.pending_selection().is_some_and(|intent| {
-                                intent.id() == selection && intent.expected_storage_id().is_some()
-                            })
+                            && self
+                                .profile_runtime
+                                .pending_selection()
+                                .is_some_and(|intent| {
+                                    intent.id() == selection
+                                        && intent.expected_storage_id().is_some()
+                                })
                             && matches!(
                                 &error,
                                 ProfilePreparationError::StorageIdentityMismatch { .. }
@@ -2349,7 +2352,9 @@ impl NativeShell {
                                     | ProfilePreparationError::BrowsingHistory(_)
                                     | ProfilePreparationError::Bookmarks(_)
                                     | ProfilePreparationError::SessionRestore(_)
-                                    | ProfilePreparationError::Lock(crate::ProfileLockError::Held { .. })
+                                    | ProfilePreparationError::Lock(
+                                        crate::ProfileLockError::Held { .. }
+                                    )
                                     | ProfilePreparationError::Lock(crate::ProfileLockError::Io {
                                         kind: io::ErrorKind::NotFound,
                                         ..
@@ -2617,13 +2622,14 @@ impl NativeShell {
                     return;
                 }
                 if pending.picker {
-                    self.profile_catalog_revision = match self.profile_catalog_revision.checked_add(1) {
-                        Some(revision) => revision,
-                        None => {
-                            self.fail(event_loop, "profile catalog revision exhausted");
-                            return;
-                        }
-                    };
+                    self.profile_catalog_revision =
+                        match self.profile_catalog_revision.checked_add(1) {
+                            Some(revision) => revision,
+                            None => {
+                                self.fail(event_loop, "profile catalog revision exhausted");
+                                return;
+                            }
+                        };
                     match result {
                         Ok(entries) => self.profile_catalog = entries,
                         Err(_) => self.profile_unavailable = true,
@@ -4182,7 +4188,6 @@ impl NativeShell {
                     LibraryKind::Profiles => {
                         return Err("profile panel is not a library smoke stage".into());
                     }
-
                 });
                 Ok(())
             }
@@ -5081,22 +5086,36 @@ impl NativeShell {
                                     let action = self.presented_chrome.as_ref().and_then(|frame| {
                                         frame.buttons.iter().find_map(|button| {
                                             (button.enabled
-                                                && matches!(button.action, ChromeAction::SelectProfile { .. }))
+                                                && matches!(
+                                                    button.action,
+                                                    ChromeAction::SelectProfile { .. }
+                                                ))
                                             .then_some(button.action)
                                         })
                                     });
-                                    if let Some(action @ ChromeAction::SelectProfile { storage_id, .. }) = action {
+                                    if let Some(
+                                        action @ ChromeAction::SelectProfile { storage_id, .. },
+                                    ) = action
+                                    {
                                         self.profile_cycle_smoke_target = Some(storage_id);
-                                        if let Err(error) = self.click_library_smoke_button(event_loop, action) {
+                                        if let Err(error) =
+                                            self.click_library_smoke_button(event_loop, action)
+                                        {
                                             self.fail(event_loop, error);
                                         }
                                     } else if !self.profile_transition_in_progress() {
-                                        self.fail(event_loop, "profile picker did not present a selectable profile");
+                                        self.fail(
+                                            event_loop,
+                                            "profile picker did not present a selectable profile",
+                                        );
                                     }
                                     return;
                                 }
                                 if self.profile_cycle_smoke_target != Some(active) {
-                                    self.fail(event_loop, "profile picker switched to an unexpected identity");
+                                    self.fail(
+                                        event_loop,
+                                        "profile picker switched to an unexpected identity",
+                                    );
                                     return;
                                 }
                                 let clean = self.browser.window(self.browser_window).is_some_and(

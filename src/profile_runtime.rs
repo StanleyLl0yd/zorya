@@ -8,7 +8,8 @@ use crate::profile::{
     ProfileStorageError, ProfileStore, SettingsRecovery, SettingsSave, SettingsSnapshot,
 };
 use crate::profile_catalog::{
-    ProfileIdentityError, ProfileStorageId, load_or_create_profile_storage_id, load_profile_storage_id,
+    ProfileIdentityError, ProfileStorageId, load_or_create_profile_storage_id,
+    load_profile_storage_id,
 };
 use crate::profile_lock::{ProfileLock, ProfileLockError};
 use crate::profile_metadata::{
@@ -308,7 +309,9 @@ impl PreparedProfile {
                 lock.verify().map_err(ProfilePreparationError::Lock)?;
                 load_profile_metadata(lock.root(), storage_id)
                     .map_err(ProfilePreparationError::Metadata)?
-                    .ok_or(ProfilePreparationError::Metadata(ProfileMetadataError::Missing))?
+                    .ok_or(ProfilePreparationError::Metadata(
+                        ProfileMetadataError::Missing,
+                    ))?
             } else {
                 load_or_create_profile_metadata(
                     &lock,
@@ -1174,16 +1177,12 @@ impl ProfileRuntime {
                 prepared: Box::new(prepared),
             });
         }
-        if self
-            .pending
-            .as_ref()
-            .is_some_and(|intent| {
-                intent.root != prepared.root
-                    || intent
-                        .expected_storage_id
-                        .is_some_and(|expected| expected != prepared.storage_id)
-            })
-        {
+        if self.pending.as_ref().is_some_and(|intent| {
+            intent.root != prepared.root
+                || intent
+                    .expected_storage_id
+                    .is_some_and(|expected| expected != prepared.storage_id)
+        }) {
             let selection = prepared.selection;
             return Err(ProfileSelectionCommitError {
                 error: ProfileRuntimeError::SelectionTargetMismatch { selection },
