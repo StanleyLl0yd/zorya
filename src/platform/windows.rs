@@ -1,5 +1,8 @@
 use super::RunMode;
-use super::chrome_layout::{AddressCursor, AddressKey, ChromeAction, ChromeFrame, ChromeLayout};
+use super::chrome_layout::{
+    AddressCursor, AddressKey, ChromeAction, ChromeFrame, ChromeLayout, LibraryChrome,
+    LibraryEntryId, LibraryKind, LibrarySelection,
+};
 use super::chrome_renderer::ChromeRenderer;
 use crate::async_lifecycle::{
     AsyncRequestSequence, AsyncTarget, CancellationToken, PendingRequest,
@@ -611,6 +614,7 @@ struct PendingChromeAction {
     tab: TabId,
     generation: PresentationGeneration,
     action: ChromeAction,
+    document: Option<EngineCommittedDocumentAuthority>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -671,6 +675,7 @@ struct NativeShell {
     restore_focus_after_activation: bool,
     modifiers: ModifiersState,
     address_cursor: Option<AddressCursor>,
+    library: Option<LibrarySelection>,
     cursor_position: Option<(f64, f64)>,
     pending_chrome_action: Option<PendingChromeAction>,
     pending_chrome_frame: Option<ChromeFrame>,
@@ -759,6 +764,7 @@ impl NativeShell {
             restore_focus_after_activation: false,
             modifiers: ModifiersState::empty(),
             address_cursor: None,
+            library: None,
             cursor_position: None,
             pending_chrome_action: None,
             pending_chrome_frame: None,
@@ -877,6 +883,7 @@ impl NativeShell {
         self.presented_chrome = None;
         self.presented_document = None;
         self.pending_scroll = None;
+        self.library = None;
         self.browser = browser;
         self.browser_window = browser_window;
         self.tab = tab;
@@ -2938,6 +2945,7 @@ impl NativeShell {
             permit.generation(),
             self.address_cursor,
             &self.materialized_tabs,
+            self.library_chrome()?,
         )
         .filter(|frame| frame.tab == permit.tab())
         .ok_or_else(|| "browser chrome does not match the authorized frame".to_string())?;
@@ -2983,6 +2991,7 @@ impl NativeShell {
 
     fn enter_native_neutral(&mut self) -> Result<(), String> {
         self.cancel_address_edit()?;
+        self.library = None;
         self.pending_chrome_action = None;
         self.presented_chrome = None;
         self.presented_document = None;
@@ -3461,6 +3470,125 @@ impl NativeShell {
         let window = self.window.as_ref()?;
         let size = window.inner_size();
         ChromeLayout::new(size.width, size.height, window.scale_factor())
+            .map(|layout| layout.with_library(self.library.is_some()))
+    }
+
+    fn library_chrome(&self) -> Result<LibraryChrome, String> {
+        let profile = self.active_profile_id()?;
+        let window = self
+            .browser
+            .window(self.browser_window)
+            .ok_or_else(|| "browser window is unavailable".to_string())?;
+        let runtime = &self.profile_runtime;
+        let history = runtime
+            .active_browsing_history(profile)
+            .map_err(|error| error.to_string())?;
+        let bookmarks = runtime
+            .active_bookmarks(profile)
+            .map_err(|error| error.to_string())?;
+        Ok(LibraryChrome::new(
+            window,
+            self.library,
+            (
+                history,
+                runtime
+                    .browsing_history_mutation_revision(profile)
+                    .map_err(|error| error.to_string())?,
+            ),
+            (
+                bookmarks,
+                runtime
+                    .bookmarks_mutation_revision(profile)
+                    .map_err(|error| error.to_string())?,
+            ),
+        ))
+    }
+
+    fn toggle_library(&mut self, kind: LibraryKind) {
+        self.library = if self.library.is_some_and(|selection| selection.kind == kind) {
+            None
+        } else {
+            Some(LibrarySelection { kind, page: 0 })
+        };
+        self.pending_scroll = None;
+        self.redraw_chrome();
+    }
+
+    fn change_library_page(
+        &mut self,
+        selection: LibrarySelection,
+        forward: bool,
+    ) -> Result<(), String> {
+        if self.library != Some(selection) {
+            return Ok(());
+        }
+        let library = self.library_chrome()?;
+        let page = if forward && library.can_next {
+            selection.page.saturating_add(1)
+        } else if !forward && library.can_previous {
+            selection.page.saturating_sub(1)
+        } else {
+            return Ok(());
+        };
+        self.library = Some(LibrarySelection { page, ..selection });
+        self.redraw_chrome();
+        Ok(())
+    }
+
+    fn open_library_item(
+        &mut self,
+        profile: ProfileId,
+        selection: LibrarySelection,
+        id: LibraryEntryId,
+        revision: u64,
+    ) -> Result<(), String> {
+        if self.library != Some(selection) || self.active_profile_id()? != profile {
+            return Ok(());
+        }
+        let runtime = &self.profile_runtime;
+        let location = match id {
+            LibraryEntryId::Visit(id) if selection.kind == LibraryKind::History => {
+                if runtime
+                    .browsing_history_mutation_revision(profile)
+                    .map_err(|error| error.to_string())?
+                    != revision
+                {
+                    return Ok(());
+                }
+                runtime
+                    .active_browsing_history(profile)
+                    .map_err(|error| error.to_string())?
+                    .visits()
+                    .iter()
+                    .find(|visit| visit.id() == id)
+                    .map(|visit| visit.location())
+            }
+            LibraryEntryId::Bookmark(id) if selection.kind == LibraryKind::Bookmarks => {
+                if runtime
+                    .bookmarks_mutation_revision(profile)
+                    .map_err(|error| error.to_string())?
+                    != revision
+                {
+                    return Ok(());
+                }
+                runtime
+                    .active_bookmarks(profile)
+                    .map_err(|error| error.to_string())?
+                    .bookmark(id)
+                    .map(|bookmark| bookmark.location())
+            }
+            _ => None,
+        };
+        let Some(location) = location.and_then(|location| crate::validate_startup_location(location).ok()) else {
+            return Ok(());
+        };
+        self.library = None;
+        self.pending_scroll = None;
+        let start = self
+            .browser
+            .begin_navigation(self.browser_window, self.tab, location)
+            .map_err(|error| error.to_string())?;
+        self.dispatch_navigation_start(self.tab, start).map(|_| ())
     }
 
     fn chrome_context(&self) -> Option<(ProfileId, TabId, PresentationGeneration)> {
@@ -3642,6 +3770,7 @@ impl NativeShell {
             tab,
             generation,
             action,
+            document: self.presented_document,
         };
         if self.pending_frame.is_pending() {
             self.pending_chrome_action = Some(pending);
@@ -3703,6 +3832,27 @@ impl NativeShell {
             ChromeAction::Reload | ChromeAction::Stop => {
                 if self.current_reload_action() == Some(action) {
                     self.handle_reload_or_stop()?;
+                }
+                Ok(())
+            }
+            ChromeAction::ToggleLibrary(kind) => {
+                self.toggle_library(kind);
+                Ok(())
+            }
+            ChromeAction::LibraryPage { selection, forward } => {
+                self.change_library_page(selection, forward)
+            }
+            ChromeAction::OpenLibraryItem { selection, id, revision } => {
+                self.open_library_item(pending.profile, selection, id, revision)
+            }
+            ChromeAction::ToggleBookmark(expected) => {
+                if pending.document.is_some()
+                    && pending.document == self.presented_document
+                    && !self.pending_navigation_targets.contains_key(&self.tab)
+                    && self.library_chrome()?.bookmarked == Some(expected)
+                {
+                    self.toggle_active_committed_bookmark()?;
+                    self.redraw_chrome();
                 }
                 Ok(())
             }
@@ -3917,6 +4067,11 @@ impl NativeShell {
                 && !self.modifiers.shift_key()
                 && event.logical_key == Key::Named(NamedKey::Escape)
             {
+                if self.library.take().is_some() {
+                    self.pending_scroll = None;
+                    self.redraw_chrome();
+                    return Ok(());
+                }
                 let is_loading = self
                     .browser
                     .window(self.browser_window)
@@ -3951,7 +4106,19 @@ impl NativeShell {
             Key::Character(character)
                 if !self.modifiers.shift_key() && character.as_str().eq_ignore_ascii_case("d") =>
             {
-                self.toggle_active_committed_bookmark().map(|_| ())
+                self.toggle_active_committed_bookmark()?;
+                self.redraw_chrome();
+                Ok(())
+            }
+            Key::Character(character)
+                if !self.modifiers.shift_key() && character.as_str().eq_ignore_ascii_case("h") =>
+            {
+                self.queue_chrome_action(event_loop, ChromeAction::ToggleLibrary(LibraryKind::History))
+            }
+            Key::Character(character)
+                if self.modifiers.shift_key() && character.as_str().eq_ignore_ascii_case("b") =>
+            {
+                self.queue_chrome_action(event_loop, ChromeAction::ToggleLibrary(LibraryKind::Bookmarks))
             }
             Key::Character(character)
                 if self.modifiers.shift_key() && character.as_str().eq_ignore_ascii_case("m") =>

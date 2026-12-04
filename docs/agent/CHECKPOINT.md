@@ -65,3 +65,13 @@ Complete mandatory release audit, exact-main CI/security/RC/provenance, version/
 and real browser scenario evidence before publishing. Container has git but no Cargo,
 rustc or Windows runtime; use the existing GitHub Actions for verification.
 
+
+## Following product slice (draft, dependent on #208)
+Branch `product/preview-library` derives from #208 corrected source `ac07f88a8aa29d6e8c385f584ea4e181ff9fbc2f`.
+Candidate adds native History and Bookmarks panels, three entries per page, stable
+entry ID + exact profile mutation revision revalidation, canonical HTTP(S) reopening,
+and Save/Remove on the exact presented committed remote document. Panels close on
+neutral handoffs and do not overlay Web content. Portable layout/paging regression
+and further native smoke coverage required before integration. Keep #208 separate;
+retarget/reconcile after its protected squash, then verify exact candidate and review.
+No physical Windows or release claim. No new dependencies or upstream changes.
