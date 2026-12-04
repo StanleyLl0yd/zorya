@@ -8,8 +8,7 @@ use crate::profile::{
     ProfileStorageError, ProfileStore, SettingsRecovery, SettingsSave, SettingsSnapshot,
 };
 use crate::profile_catalog::{
-    ProfileIdentityError, ProfileStorageId, load_or_create_profile_storage_id,
-    load_profile_storage_id,
+    ProfileIdentityError, ProfileStorageId, load_or_create_profile_storage_id, load_profile_storage_id,
 };
 use crate::profile_lock::{ProfileLock, ProfileLockError};
 use crate::profile_metadata::{
@@ -1814,7 +1813,10 @@ mod tests {
         );
         runtime.cancel_selection(stale.id()).unwrap();
         assert_eq!(runtime.active_profile().unwrap().id(), active_id);
-        ProfileLock::acquire(other_root.path()).unwrap().release().unwrap();
+        ProfileLock::acquire(other_root.path())
+            .unwrap()
+            .release()
+            .unwrap();
 
         let missing = runtime
             .begin_selection_for_storage(missing_root.path(), actual)

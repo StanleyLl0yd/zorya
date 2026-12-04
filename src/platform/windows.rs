@@ -1409,6 +1409,8 @@ impl NativeShell {
         let intent = ProfileCatalogDiscoverIntent::new(self.profiles_root.clone());
         self.profile_unavailable = false;
         self.profile_catalog.clear();
+        self.library = None;
+        self.pending_scroll = None;
         self.pending_profile_catalog_discovery = Some(PendingProfileCatalogDiscovery {
             intent,
             submitted: false,
@@ -1469,6 +1471,7 @@ impl NativeShell {
             .ok_or_else(|| "profile catalog selection requires an active profile".to_string())?
             .storage_id();
         let Some(root) = next_profile_cycle_root(&entries, active)? else {
+            self.redraw_chrome();
             return Ok(());
         };
         let storage_id = entries
@@ -2335,6 +2338,10 @@ impl NativeShell {
                                 &error,
                                 ProfilePreparationError::StorageIdentityMismatch { .. }
                                     | ProfilePreparationError::Lock(crate::ProfileLockError::Held { .. })
+                                    | ProfilePreparationError::Lock(crate::ProfileLockError::Io {
+                                        kind: io::ErrorKind::NotFound,
+                                        ..
+                                    })
                             );
                         let cancellation = self.profile_runtime.cancel_selection(selection);
                         if recoverable_catalog_failure && cancellation.is_ok() {
@@ -4147,7 +4154,10 @@ impl NativeShell {
                 self.library_smoke_stage = Some(match kind {
                     LibraryKind::Bookmarks => LibrarySmokeStage::BookmarkNavigation(document),
                     LibraryKind::History => LibrarySmokeStage::HistoryNavigation(document),
-                    LibraryKind::Profiles => return Err("profile panel is not a library smoke stage".into()),
+                    LibraryKind::Profiles => {
+                        return Err("profile panel is not a library smoke stage".into());
+                    }
+
                 });
                 Ok(())
             }
@@ -5017,16 +5027,19 @@ impl NativeShell {
                                 };
                                 if active == start {
                                     if self.profile_cycle_smoke_target.is_some() {
-                                        self.fail(event_loop, "profile picker did not switch to the selected identity");
+                                        if !self.profile_transition_in_progress() {
+                                            self.fail(
+                                                event_loop,
+                                                "profile picker did not switch to the selected identity",
+                                            );
+                                        }
                                         return;
                                     }
                                     let action = self.presented_chrome.as_ref().and_then(|frame| {
                                         frame.buttons.iter().find_map(|button| {
-                                            if button.enabled && matches!(button.action, ChromeAction::SelectProfile { .. }) {
-                                                Some(button.action)
-                                            } else {
-                                                None
-                                            }
+                                            (button.enabled
+                                                && matches!(button.action, ChromeAction::SelectProfile { .. }))
+                                            .then_some(button.action)
                                         })
                                     });
                                     if let Some(action @ ChromeAction::SelectProfile { storage_id, .. }) = action {

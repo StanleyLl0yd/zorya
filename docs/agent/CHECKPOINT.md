@@ -102,3 +102,9 @@ Portable regression covers wrong/missing identity and successful exact selection
 profile-cycle and theme smoke paths now drive presented controls. No create/rename/delete,
 Web theme or general input claim. No new dependencies, no Rarog change. All verification
 pending; integrate #208 then #209 before reconciling/retargeting this draft to main.
+
+Source review: use unique per-catalog row ordinals rather than truncated storage IDs;
+clip profile status text to control width; reject stale missing/held profile roots with
+visible failure without replacing the active profile; clear picker on catalog refresh.
+Add row regression for active/disabled identity, stale revision, wrong page, and denial
+of profile rows as navigation. Fresh CI/RC required.
