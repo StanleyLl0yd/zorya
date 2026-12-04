@@ -108,3 +108,16 @@ clip profile status text to control width; reject stale missing/held profile roo
 visible failure without replacing the active profile; clear picker on catalog refresh.
 Add row regression for active/disabled identity, stale revision, wrong page, and denial
 of profile rows as navigation. Fresh CI/RC required.
+
+## 2026-12-04 integration update
+#208 integrated via protected squash, signed main `5f6ca8cc80f0ab8e1cd5b739956f45d451f2be73`,
+tree `4e0acf9c94a3ef137822168ae8310f313b46f3d9`, identical to reviewed head.
+Independent exact-main CI 47350375656, Security 47350375383, CodeQL 47350375365,
+RC 47350375443 all PASS. #209 reconciled on main at df08c861; RC 47350487791,
+Security 47350487609, CodeQL 47350487488, Dependency Review 47350487471 PASS;
+Linux and MSRV PASS, Windows format failure job 145101304861. Corrected library head
+`ef5948d9fc7e89c76d92694ab11f4676a4ab57df`, tree `4daa64d1c86cf8e7d8bd952d92ebeb17449c20ad`.
+#210 previous exact-tree RC 47347615463 PASS 26/26. Carry forward all 22 formatter
+hunks from library (adapt row label to existing profile-aware entry.text), reconcile
+ancestry while retaining existing profile implementation. Fresh verification required.
+No physical Windows acceptance, Rarog change, privileged capability or release.

@@ -304,7 +304,11 @@ pub(crate) fn run_with_location(
         mode,
         RunMode::ExitAfterRealHttpNavigation | RunMode::ExitAfterAddressNavigation
     ) {
-        let request_count = if mode == RunMode::ExitAfterAddressNavigation { 3 } else { 1 };
+        let request_count = if mode == RunMode::ExitAfterAddressNavigation {
+            3
+        } else {
+            1
+        };
         Some(spawn_http_smoke_server(request_count)?)
     } else {
         None
@@ -3955,9 +3959,11 @@ impl NativeShell {
             ChromeAction::LibraryPage { selection, forward } => {
                 self.change_library_page(selection, forward)
             }
-            ChromeAction::OpenLibraryItem { selection, id, revision } => {
-                self.open_library_item(pending.profile, selection, id, revision)
-            }
+            ChromeAction::OpenLibraryItem {
+                selection,
+                id,
+                revision,
+            } => self.open_library_item(pending.profile, selection, id, revision),
             ChromeAction::ToggleBookmark(expected) => {
                 if pending.document.is_some()
                     && pending.document == self.presented_document
@@ -4082,7 +4088,10 @@ impl NativeShell {
         if self.library_chrome()?.bookmarked != Some(true) {
             return Err("library smoke did not save the committed page".into());
         }
-        self.click_library_smoke_button(event_loop, ChromeAction::ToggleLibrary(LibraryKind::Bookmarks))?;
+        self.click_library_smoke_button(
+            event_loop,
+            ChromeAction::ToggleLibrary(LibraryKind::Bookmarks),
+        )?;
         self.library_smoke_stage = Some(LibrarySmokeStage::Bookmarks);
         self.start_frame()
     }
@@ -4109,11 +4118,15 @@ impl NativeShell {
                             .bookmarks()
                             .iter()
                             .find(|bookmark| bookmark.location() == expected)
-                            .ok_or_else(|| "library smoke could not find saved fixture".to_string())?;
+                            .ok_or_else(|| {
+                                "library smoke could not find saved fixture".to_string()
+                            })?;
                         (
                             LibraryKind::Bookmarks,
                             LibraryEntryId::Bookmark(bookmark.id()),
-                            runtime.bookmarks_mutation_revision(profile).map_err(|error| error.to_string())?,
+                            runtime
+                                .bookmarks_mutation_revision(profile)
+                                .map_err(|error| error.to_string())?,
                         )
                     }
                     LibrarySmokeStage::History => {
@@ -4123,11 +4136,15 @@ impl NativeShell {
                             .visits()
                             .last()
                             .filter(|visit| visit.location() == expected)
-                            .ok_or_else(|| "library smoke could not find recent fixture visit".to_string())?;
+                            .ok_or_else(|| {
+                                "library smoke could not find recent fixture visit".to_string()
+                            })?;
                         (
                             LibraryKind::History,
                             LibraryEntryId::Visit(visit.id()),
-                            runtime.browsing_history_mutation_revision(profile).map_err(|error| error.to_string())?,
+                            runtime
+                                .browsing_history_mutation_revision(profile)
+                                .map_err(|error| error.to_string())?,
                         )
                     }
                     _ => unreachable!("library selection stage"),
@@ -4161,22 +4178,32 @@ impl NativeShell {
                 });
                 Ok(())
             }
-            LibrarySmokeStage::BookmarkNavigation(previous) | LibrarySmokeStage::HistoryNavigation(previous) => {
+            LibrarySmokeStage::BookmarkNavigation(previous)
+            | LibrarySmokeStage::HistoryNavigation(previous) => {
                 if self.http_smoke_committed && self.http_smoke_frame == Some(target) {
-                    if self.presented_document.is_none_or(|current| current == previous)
+                    if self
+                        .presented_document
+                        .is_none_or(|current| current == previous)
                         || !self.presented_chrome.as_ref().is_some_and(|frame| {
                             !frame.loading
-                                && Some(frame.address.as_str()) == self.http_smoke_location.as_deref()
+                                && Some(frame.address.as_str())
+                                    == self.http_smoke_location.as_deref()
                         })
                     {
                         return Err("library smoke did not present a fresh fixture document".into());
                     }
                     if matches!(stage, LibrarySmokeStage::BookmarkNavigation(_)) {
-                        self.click_library_smoke_button(event_loop, ChromeAction::ToggleLibrary(LibraryKind::History))?;
+                        self.click_library_smoke_button(
+                            event_loop,
+                            ChromeAction::ToggleLibrary(LibraryKind::History),
+                        )?;
                         self.library_smoke_stage = Some(LibrarySmokeStage::History);
                         self.start_frame()
                     } else {
-                        self.click_library_smoke_button(event_loop, ChromeAction::ToggleBookmark(true))?;
+                        self.click_library_smoke_button(
+                            event_loop,
+                            ChromeAction::ToggleBookmark(true),
+                        )?;
                         if self.library_chrome()?.bookmarked != Some(false) {
                             return Err("library smoke did not remove the bookmark".into());
                         }
@@ -4367,12 +4394,18 @@ impl NativeShell {
             Key::Character(character)
                 if !self.modifiers.shift_key() && character.as_str().eq_ignore_ascii_case("h") =>
             {
-                self.queue_chrome_action(event_loop, ChromeAction::ToggleLibrary(LibraryKind::History))
+                self.queue_chrome_action(
+                    event_loop,
+                    ChromeAction::ToggleLibrary(LibraryKind::History),
+                )
             }
             Key::Character(character)
                 if self.modifiers.shift_key() && character.as_str().eq_ignore_ascii_case("b") =>
             {
-                self.queue_chrome_action(event_loop, ChromeAction::ToggleLibrary(LibraryKind::Bookmarks))
+                self.queue_chrome_action(
+                    event_loop,
+                    ChromeAction::ToggleLibrary(LibraryKind::Bookmarks),
+                )
             }
             Key::Character(character)
                 if self.modifiers.shift_key() && character.as_str().eq_ignore_ascii_case("m") =>
@@ -4943,7 +4976,9 @@ impl NativeShell {
                                 | RunMode::ExitAfterAddressNavigation
                         ) {
                             if let Some(stage) = self.library_smoke_stage {
-                                if let Err(error) = self.drive_library_smoke(event_loop, target, stage) {
+                                if let Err(error) =
+                                    self.drive_library_smoke(event_loop, target, stage)
+                                {
                                     self.fail(event_loop, error);
                                 }
                             } else if self.scroll_smoke_pending {
