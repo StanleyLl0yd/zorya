@@ -1,7 +1,7 @@
 use super::RunMode;
 use super::chrome_layout::{
     AddressCursor, AddressKey, ChromeAction, ChromeFrame, ChromeLayout, LibraryChrome,
-    LibraryEntryId, LibraryKind, LibrarySelection, ProfileChrome,
+    LibraryEntryId, LibraryKind, LibrarySelection, ProfileChrome, ProfileNameEditor, ProfileNameTarget,
 };
 use super::chrome_renderer::ChromeRenderer;
 use crate::async_lifecycle::{
@@ -18,7 +18,8 @@ use crate::{
     ColorSchemePreference, NavigationId, NavigationStart, PreparedProfile, PresentationFramePermit,
     PresentationGeneration, PresentationHandoffError, ProfileBookmarkToggleOutcome,
     ProfileBookmarksSavePolicy, ProfileBookmarksSaveScheduler, ProfileBookmarksSaveUrgency,
-    ProfileCatalogCreateIntent, ProfileCatalogDiscoverIntent, ProfileCatalogEntry,
+    ProfileCatalogCreateError, ProfileCatalogCreateIntent, ProfileCatalogDiscoverIntent,
+    ProfileCatalogEntry, ProfileCatalogRenameError, ProfileCatalogRenameIntent,
     ProfileHistorySavePolicy, ProfileHistorySaveScheduler, ProfileHistorySaveUrgency, ProfileId,
     ProfileLock, ProfileLockOwner, ProfilePreparationError, ProfileRuntime, ProfileRuntimeError,
     ProfileSelectionIntent, ProfileSessionRestoreSavePolicy, ProfileSessionRestoreSaveScheduler,
@@ -599,8 +600,14 @@ struct PendingProfileCatalogDiscovery {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct PendingProfileSmokeCreate {
-    intent: ProfileCatalogCreateIntent,
+enum ProfileMutationIntent {
+    Create(ProfileCatalogCreateIntent),
+    Rename(ProfileCatalogRenameIntent),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PendingProfileMutation {
+    intent: ProfileMutationIntent,
     submitted: bool,
 }
 
@@ -676,7 +683,10 @@ struct NativeShell {
     profile_catalog: Vec<ProfileCatalogEntry>,
     profile_catalog_revision: u64,
     profile_unavailable: bool,
-    pending_profile_smoke_create: Option<PendingProfileSmokeCreate>,
+    pending_profile_mutation: Option<PendingProfileMutation>,
+    profile_name_editor: Option<ProfileNameEditor>,
+    profile_cycle_smoke_created: Option<ProfileStorageId>,
+    profile_cycle_smoke_renamed: bool,
     profile_cycle_smoke_start: Option<ProfileStorageId>,
     profile_cycle_smoke_target: Option<ProfileStorageId>,
     color_scheme_smoke_start: Option<ColorSchemePreference>,
@@ -770,7 +780,10 @@ impl NativeShell {
             profile_catalog: Vec::new(),
             profile_catalog_revision: 0,
             profile_unavailable: false,
-            pending_profile_smoke_create: None,
+            pending_profile_mutation: None,
+            profile_name_editor: None,
+            profile_cycle_smoke_created: None,
+            profile_cycle_smoke_renamed: false,
             profile_cycle_smoke_start: None,
             profile_cycle_smoke_target: None,
             color_scheme_smoke_start: None,
@@ -911,6 +924,7 @@ impl NativeShell {
         self.presented_document = None;
         self.pending_scroll = None;
         self.library = None;
+        self.profile_name_editor = None;
         self.profile_catalog.clear();
         self.profile_unavailable = false;
         self.browser = browser;
@@ -984,7 +998,7 @@ impl NativeShell {
 
     fn profile_transition_in_progress(&self) -> bool {
         self.pending_profile_catalog_discovery.is_some()
-            || self.pending_profile_smoke_create.is_some()
+            || self.pending_profile_mutation.is_some()
             || self.profile_runtime.pending_selection().is_some()
             || self.pending_profile_selection_submission.is_some()
             || self.pending_profile_replacement.is_some()
@@ -1328,74 +1342,167 @@ impl NativeShell {
         Ok(())
     }
 
-    fn begin_profile_cycle_smoke_create(&mut self) -> Result<(), String> {
-        if self.run_mode != RunMode::ExitAfterProfileCycle {
-            return Err("profile-cycle smoke creation started outside its run mode".into());
-        }
-        if self.profile_cycle_smoke_start.is_some() || self.pending_profile_smoke_create.is_some() {
-            return Ok(());
-        }
+    fn start_profile_management_smoke(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
         let active = self
             .profile_runtime
             .active_profile()
-            .ok_or_else(|| "profile-cycle smoke requires an active profile".to_string())?
+            .ok_or_else(|| "profile-management smoke requires an active profile".to_string())?
             .storage_id();
-        let intent = ProfileCatalogCreateIntent::new(
-            self.profiles_root.clone(),
-            "Native profile switch smoke",
-        )
-        .map_err(|error| format!("failed to build profile-cycle smoke profile: {error}"))?;
         self.profile_cycle_smoke_start = Some(active);
-        self.profile_cycle_smoke_trace("begin create");
-        self.pending_profile_smoke_create = Some(PendingProfileSmokeCreate {
-            intent,
-            submitted: false,
-        });
-        self.drive_profile_cycle_smoke_create()
+        self.click_library_smoke_button(
+            event_loop,
+            ChromeAction::ToggleLibrary(LibraryKind::Profiles),
+        )
     }
 
-    fn drive_profile_cycle_smoke_create(&mut self) -> Result<(), String> {
-        let Some(pending) = self.pending_profile_smoke_create.as_ref() else {
+    fn drive_profile_management_smoke(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
+        if self.profile_transition_in_progress() {
+            return Ok(());
+        }
+        if self.profile_cycle_smoke_target.is_some() {
+            return Err("profile picker did not switch to the selected identity".into());
+        }
+        if let Some(editor) = self.profile_name_editor.as_mut() {
+            if editor.text.is_empty() {
+                let name = match editor.target {
+                    ProfileNameTarget::Create { .. } => "Native profile switch smoke",
+                    ProfileNameTarget::Rename { .. } => "Renamed profile smoke",
+                };
+                if !editor.insert(name) {
+                    return Err("profile-management smoke could not enter a name".into());
+                }
+                self.redraw_chrome();
+                return Ok(());
+            }
+            return self.click_library_smoke_button(event_loop, ChromeAction::SubmitProfileName);
+        }
+        let created = self.profile_cycle_smoke_created;
+        let renamed = self.profile_cycle_smoke_renamed;
+        let action = self.presented_chrome.as_ref().and_then(|frame| {
+            frame.buttons.iter().find_map(|button| {
+                if !button.enabled {
+                    return None;
+                }
+                let matches_stage = match button.action {
+                    ChromeAction::EditProfileName(ProfileNameTarget::Create { .. }) => {
+                        created.is_none()
+                    }
+                    ChromeAction::EditProfileName(ProfileNameTarget::Rename { storage_id, .. }) => {
+                        created == Some(storage_id) && !renamed
+                    }
+                    ChromeAction::SelectProfile { storage_id, .. } => {
+                        created == Some(storage_id) && renamed
+                    }
+                    _ => false,
+                };
+                matches_stage.then_some(button.action)
+            })
+        })
+        .ok_or_else(|| "profile-management smoke did not present the expected control".to_string())?;
+        if let ChromeAction::SelectProfile { storage_id, .. } = action {
+            self.profile_cycle_smoke_target = Some(storage_id);
+        }
+        self.click_library_smoke_button(event_loop, action)
+    }
+
+    fn drive_profile_mutation(&mut self) -> Result<(), String> {
+        let Some(pending) = self.pending_profile_mutation.as_ref() else {
             return Ok(());
         };
         if pending.submitted {
             return Ok(());
         }
-        let intent = pending.intent.clone();
         let worker = self
             .profile_worker
             .as_ref()
-            .ok_or_else(|| "profile worker is unavailable for profile-cycle smoke".to_string())?;
-        match worker.create_profile(intent) {
+            .ok_or_else(|| "profile worker is unavailable for catalog mutation".to_string())?;
+        let submission = match &pending.intent {
+            ProfileMutationIntent::Create(intent) => worker.create_profile(intent.clone()).map_err(|error| {
+                let full = error.is_full();
+                let message = error.to_string();
+                (full, ProfileMutationIntent::Create(error.into_work()), message)
+            }),
+            ProfileMutationIntent::Rename(intent) => worker.rename_profile(intent.clone()).map_err(|error| {
+                let full = error.is_full();
+                let message = error.to_string();
+                (full, ProfileMutationIntent::Rename(error.into_work()), message)
+            }),
+        };
+        match submission {
             Ok(()) => {
-                self.profile_cycle_smoke_trace("create submitted");
-                self.pending_profile_smoke_create
+                self.pending_profile_mutation
                     .as_mut()
-                    .expect("profile-cycle smoke creation remains pending")
+                    .expect("catalog mutation remains pending")
                     .submitted = true;
                 Ok(())
             }
-            Err(error) if error.is_full() => {
-                let returned = error.into_work();
-                self.pending_profile_smoke_create
-                    .as_mut()
-                    .expect("profile-cycle smoke creation remains pending")
-                    .intent = returned;
-                Ok(())
+            Err((full, returned, message)) => {
+                if pending.intent != returned {
+                    return Err("profile mutation submission changed its intent".into());
+                }
+                if full {
+                    return Ok(());
+                }
+                self.pending_profile_mutation = None;
+                Err(format!("failed to submit profile catalog mutation: {message}"))
             }
-            Err(error) => {
-                let message = error.to_string();
-                let returned = error.into_work();
-                let expected = self
-                    .pending_profile_smoke_create
-                    .take()
-                    .expect("profile-cycle smoke creation remains pending")
-                    .intent;
-                debug_assert_eq!(returned, expected);
-                Err(format!(
-                    "failed to submit profile-cycle smoke profile creation: {message}"
-                ))
+        }
+    }
+
+    fn finish_profile_mutation(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        intent: ProfileMutationIntent,
+        result: Result<ProfileStorageId, (String, bool)>,
+    ) {
+        let Some(pending) = self.pending_profile_mutation.take() else {
+            self.fail(event_loop, "profile mutation completion has no pending request");
+            return;
+        };
+        if !pending.submitted || pending.intent != intent {
+            self.fail(event_loop, "profile mutation completion does not match the exact pending request");
+            return;
+        }
+        match result {
+            Ok(storage_id) => {
+                if self.run_mode == RunMode::ExitAfterProfileCycle {
+                    match intent {
+                        ProfileMutationIntent::Create(_) => {
+                            self.profile_cycle_smoke_created = Some(storage_id);
+                        }
+                        ProfileMutationIntent::Rename(_) => {
+                            if self.profile_cycle_smoke_created != Some(storage_id) {
+                                self.fail(event_loop, "profile-management smoke renamed the wrong identity");
+                                return;
+                            }
+                            self.profile_cycle_smoke_renamed = true;
+                        }
+                    }
+                }
             }
+            Err((message, fatal)) => {
+                if fatal || self.shutdown_requested || self.run_mode == RunMode::ExitAfterProfileCycle {
+                    self.fail(event_loop, message);
+                    return;
+                }
+                self.profile_unavailable = true;
+                self.profile_catalog.clear();
+                self.library = Some(LibrarySelection {
+                    kind: LibraryKind::Profiles,
+                    page: 0,
+                });
+                self.redraw_chrome();
+                return;
+            }
+        }
+        if self.shutdown_requested {
+            match self.profile_flush_complete() {
+                Ok(true) => self.continue_shutdown_after_profile_flush(event_loop),
+                Ok(false) => event_loop.set_control_flow(ControlFlow::Wait),
+                Err(error) => self.fail(event_loop, error),
+            }
+        } else if let Err(error) = self.begin_profile_catalog_discovery(true) {
+            self.fail(event_loop, error);
         }
     }
 
@@ -1413,6 +1520,7 @@ impl NativeShell {
         self.profile_unavailable = false;
         self.profile_catalog.clear();
         self.library = None;
+        self.profile_name_editor = None;
         self.pending_scroll = None;
         self.pending_profile_catalog_discovery = Some(PendingProfileCatalogDiscovery {
             intent,
@@ -2134,7 +2242,7 @@ impl NativeShell {
         }
         if self.profile_runtime.pending_selection().is_some()
             || self.pending_profile_catalog_discovery.is_some()
-            || self.pending_profile_smoke_create.is_some()
+            || self.pending_profile_mutation.is_some()
         {
             event_loop.set_control_flow(ControlFlow::Wait);
             return;
@@ -2657,45 +2765,21 @@ impl NativeShell {
                 }
             }
             ProfileWorkerCompletion::ProfileCreated { intent, result } => {
-                self.profile_cycle_smoke_trace("create completed");
-                let Some(pending) = self.pending_profile_smoke_create.take() else {
-                    self.fail(
-                        event_loop,
-                        "stale profile-create completion has no pending smoke request",
-                    );
-                    return;
-                };
-                if !pending.submitted || pending.intent != intent {
-                    self.fail(
-                        event_loop,
-                        "profile-create completion does not match the exact pending smoke request",
-                    );
-                    return;
-                }
-                if self.shutdown_requested {
-                    match self.profile_flush_complete() {
-                        Ok(true) => self.continue_shutdown_after_profile_flush(event_loop),
-                        Ok(false) => event_loop.set_control_flow(ControlFlow::Wait),
-                        Err(error) => self.fail(event_loop, error),
-                    }
-                    return;
-                }
-                match result {
-                    Ok(_) => {
-                        if let Err(error) = self.click_library_smoke_button(
-                            event_loop,
-                            ChromeAction::ToggleLibrary(LibraryKind::Profiles),
-                        ) {
-                            self.fail(event_loop, error);
-                        } else {
-                            event_loop.set_control_flow(ControlFlow::Wait);
-                        }
-                    }
-                    Err(error) => self.fail(
-                        event_loop,
-                        format!("profile-cycle smoke profile creation failed: {error}"),
-                    ),
-                }
+                let result = result
+                    .map_err(|error| {
+                        let fatal = matches!(&error, ProfileCatalogCreateError::LockRelease { .. });
+                        (format!("profile creation failed: {error}"), fatal)
+                    })
+                    .and_then(|entry| {
+                        let id = entry.storage_id().filter(|id| {
+                            entry.metadata().is_some_and(|metadata| {
+                                metadata.storage_id() == *id
+                                    && metadata.display_name() == intent.display_name()
+                            })
+                        });
+                        id.ok_or_else(|| ("profile creation returned inconsistent metadata".into(), true))
+                    });
+                self.finish_profile_mutation(event_loop, ProfileMutationIntent::Create(intent), result);
             }
             ProfileWorkerCompletion::BookmarksSaved(completion) => {
                 let save = completion.id();
@@ -2787,10 +2871,23 @@ impl NativeShell {
                     ),
                 }
             }
-            ProfileWorkerCompletion::ProfileRenamed { .. } => self.fail(
-                event_loop,
-                "unexpected profile rename completion arrived without native mutation UX",
-            ),
+            ProfileWorkerCompletion::ProfileRenamed { intent, result } => {
+                let result = result
+                    .map_err(|error| {
+                        let fatal = matches!(&error, ProfileCatalogRenameError::LockRelease { .. });
+                        (format!("profile rename failed: {error}"), fatal)
+                    })
+                    .and_then(|metadata| {
+                        if metadata.storage_id() != intent.storage_id()
+                            || intent.expected_generation().checked_add(1) != Some(metadata.generation())
+                            || metadata.display_name() != intent.display_name()
+                        {
+                            return Err(("profile rename returned inconsistent metadata".into(), true));
+                        }
+                        Ok(metadata.storage_id())
+                    });
+                self.finish_profile_mutation(event_loop, ProfileMutationIntent::Rename(intent), result);
+            }
         }
     }
 
@@ -3100,6 +3197,7 @@ impl NativeShell {
     fn enter_native_neutral(&mut self) -> Result<(), String> {
         self.cancel_address_edit()?;
         self.library = None;
+        self.profile_name_editor = None;
         self.profile_catalog.clear();
         self.profile_unavailable = false;
         self.pending_chrome_action = None;
@@ -3580,7 +3678,12 @@ impl NativeShell {
         let window = self.window.as_ref()?;
         let size = window.inner_size();
         ChromeLayout::new(size.width, size.height, window.scale_factor())
-            .map(|layout| layout.with_library(self.library.is_some()))
+            .map(|layout| {
+                layout.with_library(
+                    self.library.is_some(),
+                    self.library.is_some_and(|selection| selection.kind == LibraryKind::Profiles),
+                )
+            })
     }
 
     fn library_chrome(&self) -> Result<LibraryChrome, String> {
@@ -3621,6 +3724,7 @@ impl NativeShell {
                 entries: &self.profile_catalog,
                 revision: self.profile_catalog_revision,
                 unavailable: self.profile_unavailable,
+                editor: self.profile_name_editor.as_ref(),
             },
         ))
     }
@@ -3630,6 +3734,7 @@ impl NativeShell {
             && !self.library.is_some_and(|selection| selection.kind == kind)
         {
             self.library = None;
+            self.profile_name_editor = None;
             self.pending_scroll = None;
             return self.begin_profile_catalog_discovery(true);
         }
@@ -3643,6 +3748,68 @@ impl NativeShell {
         self.pending_scroll = None;
         self.redraw_chrome();
         Ok(())
+    }
+
+    fn edit_profile_name(&mut self, target: ProfileNameTarget) -> Result<(), String> {
+        if self.profile_name_editor.is_none()
+            && self.current_chrome_layout().is_some_and(|layout| layout.profile_management)
+            && self.library_chrome()?.allows_profile_name(target)
+        {
+            self.pending_scroll = None;
+            self.profile_name_editor = Some(ProfileNameEditor::new(target));
+            self.redraw_chrome();
+        }
+        Ok(())
+    }
+
+    fn cancel_profile_name(&mut self) {
+        if self.profile_name_editor.take().is_some() {
+            self.redraw_chrome();
+        }
+    }
+
+    fn submit_profile_name(&mut self) -> Result<(), String> {
+        let Some(editor) = self.profile_name_editor.as_ref() else {
+            return Ok(());
+        };
+        if !editor.is_valid() || !self.library_chrome()?.allows_profile_name(editor.target) {
+            return Ok(());
+        }
+        let intent = match editor.target {
+            ProfileNameTarget::Create { .. } => ProfileMutationIntent::Create(
+                ProfileCatalogCreateIntent::new(self.profiles_root.clone(), editor.text.clone())
+                    .map_err(|error| error.to_string())?,
+            ),
+            ProfileNameTarget::Rename { storage_id, generation, .. } => {
+                let Some(entry) = self.profile_catalog.iter().find(|entry| {
+                    entry.storage_id() == Some(storage_id)
+                        && entry.metadata().is_some_and(|metadata| metadata.generation() == generation)
+                }) else {
+                    return Ok(());
+                };
+                let active = self.profile_runtime.active_profile()
+                    .ok_or_else(|| "active profile is unavailable".to_string())?;
+                if active.storage_id() == storage_id || active.root() == entry.root() {
+                    return Ok(());
+                }
+                ProfileMutationIntent::Rename(
+                    ProfileCatalogRenameIntent::new(
+                        entry.root(), storage_id, generation, editor.text.clone(),
+                    )
+                    .map_err(|error| error.to_string())?,
+                )
+            }
+        };
+        if self.pending_profile_mutation.is_some() {
+            return Err("profile mutation already pending".into());
+        }
+        self.profile_name_editor = None;
+        self.pending_scroll = None;
+        self.pending_profile_mutation = Some(PendingProfileMutation {
+            intent,
+            submitted: false,
+        });
+        self.drive_profile_mutation()
     }
 
     fn select_catalog_profile(
@@ -3662,6 +3829,7 @@ impl NativeShell {
             return Ok(());
         };
         self.library = None;
+        self.profile_name_editor = None;
         self.profile_catalog.clear();
         self.pending_scroll = None;
         self.begin_catalog_profile_selection(root, storage_id)
@@ -3707,6 +3875,7 @@ impl NativeShell {
             return Ok(());
         };
         self.library = None;
+        self.profile_name_editor = None;
         self.pending_scroll = None;
         let start = self
             .browser
@@ -3883,7 +4052,10 @@ impl NativeShell {
         let Some((profile, tab, generation)) = self.chrome_context() else {
             return Ok(());
         };
-        if self.pending_chrome_action.is_some() {
+        if self.pending_chrome_action.is_some()
+            || (self.profile_name_editor.is_some()
+                && !matches!(action, ChromeAction::SubmitProfileName | ChromeAction::CancelProfileName))
+        {
             return Ok(());
         }
         if action == ChromeAction::FocusAddress {
@@ -3925,6 +4097,11 @@ impl NativeShell {
             return Ok(());
         }
         let action = pending.action;
+        if self.profile_name_editor.is_some()
+            && !matches!(action, ChromeAction::SubmitProfileName | ChromeAction::CancelProfileName)
+        {
+            return Ok(());
+        }
         if action == ChromeAction::SubmitAddress {
             return self.submit_address_navigation().map(|_| ());
         }
@@ -3962,6 +4139,12 @@ impl NativeShell {
             ChromeAction::ToggleLibrary(kind) => self.toggle_library(kind),
             ChromeAction::SelectProfile { storage_id, .. } => {
                 self.select_catalog_profile(action, storage_id)
+            }
+            ChromeAction::EditProfileName(target) => self.edit_profile_name(target),
+            ChromeAction::SubmitProfileName => self.submit_profile_name(),
+            ChromeAction::CancelProfileName => {
+                self.cancel_profile_name();
+                Ok(())
             }
             ChromeAction::CycleColorScheme(expected) => {
                 if self.active_color_scheme_preference()? == expected {
@@ -4017,6 +4200,7 @@ impl NativeShell {
         if !delta_y.is_finite()
             || delta_y == 0.0
             || self.address_cursor.is_some()
+            || self.profile_name_editor.is_some()
             || self.pending_chrome_action.is_some()
             || self.pending_navigation_targets.contains_key(&self.tab)
             || !self.modifiers.is_empty()
@@ -4287,6 +4471,36 @@ impl NativeShell {
         let alt = self.modifiers.alt_key();
         let super_key = self.modifiers.super_key();
         let shift = self.modifiers.shift_key();
+        if let Some(editor) = self.profile_name_editor.as_mut() {
+            if control
+                && !alt
+                && !super_key
+                && !shift
+                && matches!(&event.logical_key, Key::Character(character) if character.as_str().eq_ignore_ascii_case("a"))
+            {
+                editor.text.clear();
+            } else if !control && !alt && !super_key {
+                match &event.logical_key {
+                    Key::Named(NamedKey::Enter) if !event.repeat => {
+                        return self.queue_chrome_action(event_loop, ChromeAction::SubmitProfileName);
+                    }
+                    Key::Named(NamedKey::Escape) => {
+                        self.cancel_profile_name();
+                        return Ok(());
+                    }
+                    Key::Named(NamedKey::Backspace) => {
+                        editor.text.pop();
+                    }
+                    _ => {
+                        if let Some(text) = event.text.as_deref() {
+                            editor.insert(text);
+                        }
+                    }
+                }
+            }
+            self.redraw_chrome();
+            return Ok(());
+        }
         if control
             && !alt
             && !super_key
@@ -5074,44 +5288,17 @@ impl NativeShell {
                                     return;
                                 };
                                 if active == start {
-                                    if self.profile_cycle_smoke_target.is_some() {
-                                        if !self.profile_transition_in_progress() {
-                                            self.fail(
-                                                event_loop,
-                                                "profile picker did not switch to the selected identity",
-                                            );
-                                        }
-                                        return;
-                                    }
-                                    let action = self.presented_chrome.as_ref().and_then(|frame| {
-                                        frame.buttons.iter().find_map(|button| {
-                                            (button.enabled
-                                                && matches!(
-                                                    button.action,
-                                                    ChromeAction::SelectProfile { .. }
-                                                ))
-                                            .then_some(button.action)
-                                        })
-                                    });
-                                    if let Some(
-                                        action @ ChromeAction::SelectProfile { storage_id, .. },
-                                    ) = action
-                                    {
-                                        self.profile_cycle_smoke_target = Some(storage_id);
-                                        if let Err(error) =
-                                            self.click_library_smoke_button(event_loop, action)
-                                        {
-                                            self.fail(event_loop, error);
-                                        }
-                                    } else if !self.profile_transition_in_progress() {
-                                        self.fail(
-                                            event_loop,
-                                            "profile picker did not present a selectable profile",
-                                        );
+                                    if let Err(error) = self.drive_profile_management_smoke(event_loop) {
+                                        self.fail(event_loop, error);
                                     }
                                     return;
                                 }
-                                if self.profile_cycle_smoke_target != Some(active) {
+                                if self.profile_cycle_smoke_target != Some(active)
+                                    || !self.profile_cycle_smoke_renamed
+                                    || !self.profile_runtime.active_profile().is_some_and(|profile| {
+                                        profile.metadata().display_name().as_str() == "Renamed profile smoke"
+                                    })
+                                {
                                     self.fail(
                                         event_loop,
                                         "profile picker switched to an unexpected identity",
@@ -5145,7 +5332,7 @@ impl NativeShell {
                                 }
                                 self.profile_cycle_smoke_trace("fresh session validated");
                                 self.shutdown(event_loop);
-                            } else if let Err(error) = self.begin_profile_cycle_smoke_create() {
+                            } else if let Err(error) = self.start_profile_management_smoke(event_loop) {
                                 self.fail(event_loop, error);
                             }
                         } else if self.run_mode == RunMode::ExitAfterColorSchemeCycle {
@@ -5357,6 +5544,7 @@ impl NativeShell {
         if self.shutdown_requested {
             return;
         }
+        self.profile_name_editor = None;
         if self
             .pending_profile_catalog_discovery
             .as_ref()
@@ -5365,11 +5553,11 @@ impl NativeShell {
             self.pending_profile_catalog_discovery = None;
         }
         if self
-            .pending_profile_smoke_create
+            .pending_profile_mutation
             .as_ref()
             .is_some_and(|pending| !pending.submitted)
         {
-            self.pending_profile_smoke_create = None;
+            self.pending_profile_mutation = None;
         }
         if let Some(intent) = self.pending_profile_selection_submission.take() {
             let selection = intent.id();
@@ -5492,7 +5680,7 @@ impl ApplicationHandler<WorkerEvent> for NativeShell {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         if !self.shutdown_requested {
-            if let Err(error) = self.drive_profile_cycle_smoke_create() {
+            if let Err(error) = self.drive_profile_mutation() {
                 self.fail(event_loop, error);
                 return;
             }
@@ -5605,11 +5793,13 @@ impl ApplicationHandler<WorkerEvent> for NativeShell {
             WindowEvent::MouseWheel { delta, .. } => self.handle_web_wheel(delta),
             WindowEvent::Focused(false) => {
                 self.pending_scroll = None;
+                self.cancel_profile_name();
                 if let Err(error) = self.cancel_address_edit() {
                     self.fail(event_loop, error);
                 }
             }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                self.profile_name_editor = None;
                 self.presented_chrome = None;
                 self.presented_document = None;
                 self.pending_scroll = None;
