@@ -11,6 +11,7 @@ pub(crate) enum RunMode {
     ExitAfterTabClose,
     ExitAfterRapidTabActivation,
     ExitAfterRealHttpNavigation,
+    ExitAfterAddressNavigation,
     ExitAfterProfileCycle,
     ExitAfterColorSchemeCycle,
     ExitAfterBookmarksPersistence,
@@ -19,6 +20,10 @@ pub(crate) enum RunMode {
     ExitAfterBookmarkToggleRemove,
 }
 
+#[cfg(target_os = "windows")]
+mod chrome_layout;
+#[cfg(target_os = "windows")]
+mod chrome_renderer;
 #[cfg(target_os = "windows")]
 mod windows;
 

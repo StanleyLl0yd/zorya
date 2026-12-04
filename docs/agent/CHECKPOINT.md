@@ -37,21 +37,21 @@ uses the active restored tab and bounded canonical HTTP(S) validation; portable 
 hosted Windows HTTP startup smoke passed. Physical Windows tests not performed.
 
 Active next topic branch: `product/preview-native-chrome`, based on signed main above.
-No native chrome implementation yet. Highest-value slice is trusted browser-owned address
-entry, tab strip and navigation controls, separate Web viewport/input region. Use the existing
-BrowserApp, WindowChromeSnapshot, TabStripSnapshot, AddressBarState and navigation worker,
-not duplicate state. Existing `src/lib.rs::validate_startup_location` supplies the exact HTTP(S)
-validation policy to reuse for user-entered addresses; preserve stable tab/profile ownership
-and presentation generation, fail closed for unsupported schemes and stale events.
-The pinned Rarog public Windows GPU device exposes device/queue, surface acquisition, and
-compositor staging texture. A single-device product compositor is feasible in principle;
-keep Web pixels clipped to content-only viewport and chrome independently owned.
-No toolkit selected or dependencies added: egui-wgpu 0.32.x uses WGPU 25; 0.33 uses WGPU 27
-and raises MSRV. native-windows-gui 1.0.13 external HWND wrapping is documented as unsafe
-and its release is old. Do not rely on that apparent safe signature to bypass safety policy.
-Prefer a narrow reviewed compatible UI adapter; do not introduce a second GPU stack,
-title-bar imitation, or Web content as privileged UI. Preserve unsafe_code = "forbid",
-MSRV 1.85 and the branding. Do not restart completed dependency integration.
+Native chrome candidate (unverified): browser-owned two-region composition on the existing
+WGPU 26 DX12 device, system font glyph rasterization using already locked font-kit and
+pathfinder_geometry packages. BrowserApp owns tab and address state; frame snapshots are
+bound to exact profile, tab and presentation generation. Visible controls, bounded ASCII
+address editing and HTTP(S) submission use the existing navigation and presentation
+handoff. The Web staging texture is rendered only inside its separate viewport; the
+status row uses the current Rarog Host-minted canonical Origin rather than the address edit.
+Only three direct Windows dependency edges were added, no package version changed.
+Root Cargo.lock edges are edited; require Cargo --locked validation and unchanged mandatory
+license inventory. Windows compilation, formatting, native smoke and exact-head verification
+remain pending. Native address smoke mode added; wire into CI and RC. 
+Next: finish verification and fix findings; explicitly test click/keyboard and actual
+real-machine rendering. Restored unmaterialized tabs remain unavailable, no clipboard,
+IME, Web input or accessibility claim. Preserve MSRV 1.85, unsafe_code = "forbid",
+all mandatory gates and branding. Do not restart completed dependency integration.
 
 #149 (reqwest) and #204 (actions) remain separate pending reconciliation. #203 Clipboard
 design unmerged; #202 and Rarog #352 open. Clipboard stays deny-only. No upstream

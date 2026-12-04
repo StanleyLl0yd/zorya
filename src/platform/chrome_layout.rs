@@ -1,4 +1,5 @@
 use crate::{BrowserWindow, PresentationGeneration, ProfileId, ReloadControl, TabId};
+use std::collections::BTreeSet;
 
 pub(crate) const HEADER_HEIGHT: u32 = 88;
 const MIN_WIDTH: u32 = 360;
@@ -207,15 +208,15 @@ impl AddressCursor {
 }
 
 pub(crate) fn display_ascii(text: &str) -> String {
-    text.chars()
-        .flat_map(|character| {
-            if character.is_ascii_graphic() || character == ' ' {
-                character.to_string().chars().collect::<Vec<_>>()
-            } else {
-                character.escape_default().collect::<Vec<_>>()
-            }
-        })
-        .collect()
+    let mut result = String::new();
+    for character in text.chars() {
+        if character.is_ascii_graphic() || character == ' ' {
+            result.push(character);
+        } else {
+            result.extend(character.escape_default());
+        }
+    }
+    result
 }
 
 pub(crate) fn clipped(text: &str, cells: usize) -> String {
@@ -253,6 +254,7 @@ impl ChromeFrame {
         profile: ProfileId,
         generation: PresentationGeneration,
         cursor: Option<AddressCursor>,
+        materialized_tabs: &BTreeSet<TabId>,
     ) -> Option<Self> {
         let snapshot = window.chrome_snapshot()?;
         let tab = snapshot.active_tab();
@@ -278,19 +280,22 @@ impl ChromeFrame {
         let slot_width = tab_space / count as u32;
         for (index, item) in tabs[start..start + count].iter().enumerate() {
             let location = item.display_location().unwrap_or("New tab");
-            let label = clipped(location, slot_width.saturating_sub(12) as usize / CELL_WIDTH);
+            let label = location.strip_prefix("https://")
+                .or_else(|| location.strip_prefix("http://")).unwrap_or(location);
+            let label = clipped(label, slot_width.saturating_sub(12) as usize / CELL_WIDTH);
             add(
                 ChromeRect::new(66 + index as u32 * slot_width, 4, slot_width - 3, 26),
                 ChromeAction::SelectTab(item.tab()),
                 &label,
-                true,
+                materialized_tabs.contains(&item.tab()),
                 item.committed_active(),
             );
         }
+        let cycle_enabled = tabs.len() > 1 && tabs.iter().all(|item| materialized_tabs.contains(&item.tab()));
         for (offset, action, label, enabled) in [
-            (124, ChromeAction::PreviousTab, "<", tabs.len() > 1),
-            (94, ChromeAction::NextTab, ">", tabs.len() > 1),
-            (64, ChromeAction::NewTab, "+", true),
+            (124, ChromeAction::PreviousTab, "<", cycle_enabled),
+            (94, ChromeAction::NextTab, ">", cycle_enabled),
+            (64, ChromeAction::NewTab, "+", tabs.len() < crate::MAX_SESSION_TABS_PER_WINDOW),
             (34, ChromeAction::CloseTab, "x", true),
         ] {
             add(

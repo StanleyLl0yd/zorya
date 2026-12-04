@@ -33,7 +33,8 @@ impl ChromeFont {
             .load()
             .map_err(|error| format!("browser chrome system font load failed: {error:?}"))?;
         let mut glyphs = Vec::with_capacity(95);
-        for byte in b' '..=b'~' {
+        glyphs.push(vec![0; (CELL_WIDTH * CELL_HEIGHT) as usize]);
+        for byte in b'!'..=b'~' {
             let glyph = font
                 .glyph_for_char(char::from(byte))
                 .ok_or_else(|| "browser chrome font lacks printable ASCII".to_string())?;
@@ -159,12 +160,10 @@ fn paint_header(frame: &ChromeFrame, font: &ChromeFont, origin: &str) -> HeaderI
         if frame.selected { ACTIVE } else { BASE },
     );
     image.text(font, address.x + 6, address.y + 5, &frame.address, TEXT);
-    if frame.editing && !frame.selected {
-        if let Some(caret) = frame.caret {
-            let x = address.x + 6 + caret as u32 * CELL_WIDTH;
-            if x + 1 < address.x + address.width - 2 {
-                image.rect(ChromeRect::new(x, address.y + 4, 1, 20), FOCUS);
-            }
+    if frame.editing && !frame.selected && let Some(caret) = frame.caret {
+        let x = address.x + 6 + caret as u32 * CELL_WIDTH;
+        if x + 1 < address.x + address.width - 2 {
+            image.rect(ChromeRect::new(x, address.y + 4, 1, 20), FOCUS);
         }
     }
     let status = if frame.invalid {
