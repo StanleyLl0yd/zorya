@@ -92,3 +92,14 @@ compile/tests (job 145072108330). Exact formatter corrections carried into this
 library branch with ancestry preserved. Previous library RC 47341353719 PASS
 26/26, artifact 15847530100. Review evidence: #209 comment 7413069729.
 Fresh full verification required; no release or physical Windows claim.
+
+## 2026-12-04 integration update
+#208 integrated via protected squash, signed main `5f6ca8cc80f0ab8e1cd5b739956f45d451f2be73`,
+tree `4e0acf9c94a3ef137822168ae8310f313b46f3d9`, identical to reviewed head.
+Independent exact-main CI 47350375656, Security 47350375383, CodeQL 47350375365,
+RC 47350375443 all PASS. #209 reconciled on main at df08c861; RC 47350487791,
+Security 47350487609, CodeQL 47350487488, Dependency Review 47350487471 PASS;
+Linux and MSRV PASS, Windows format failure job 145101304861. All 22 exact rustfmt
+hunks applied here; fresh exact-head checks required. #210 existing-profile candidate
+409830e6 RC 47347615463 PASS; carry library corrections before its main-targeted CI.
+No physical Windows acceptance, Rarog change, privileged capability or release.

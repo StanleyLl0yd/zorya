@@ -329,8 +329,19 @@ impl LibraryChrome {
         };
         let count = match selection.kind {
             LibraryKind::History => {
-                for visit in history.0.visits().iter().rev().skip(offset).take(LIBRARY_ROWS) {
-                    add(LibraryEntryId::Visit(visit.id()), history.1, visit.location());
+                for visit in history
+                    .0
+                    .visits()
+                    .iter()
+                    .rev()
+                    .skip(offset)
+                    .take(LIBRARY_ROWS)
+                {
+                    add(
+                        LibraryEntryId::Visit(visit.id()),
+                        history.1,
+                        visit.location(),
+                    );
                 }
                 history.0.len()
             }
@@ -493,7 +504,9 @@ impl ChromeFrame {
                 ChromeAction::ToggleLibrary(kind),
                 label,
                 true,
-                library.selection.is_some_and(|selection| selection.kind == kind),
+                library
+                    .selection
+                    .is_some_and(|selection| selection.kind == kind),
             );
         }
         let bookmarked = library.bookmarked.unwrap_or(false);
@@ -507,14 +520,20 @@ impl ChromeFrame {
         if let Some(selection) = library.selection.filter(|_| layout.library_open) {
             add(
                 ChromeRect::new(width - 76, 90, 34, 26),
-                ChromeAction::LibraryPage { selection, forward: false },
+                ChromeAction::LibraryPage {
+                    selection,
+                    forward: false,
+                },
                 "<",
                 library.can_previous,
                 false,
             );
             add(
                 ChromeRect::new(width - 38, 90, 34, 26),
-                ChromeAction::LibraryPage { selection, forward: true },
+                ChromeAction::LibraryPage {
+                    selection,
+                    forward: true,
+                },
                 ">",
                 library.can_next,
                 false,
@@ -529,9 +548,17 @@ impl ChromeFrame {
                 );
             }
             for (index, entry) in library.entries.iter().enumerate() {
-                let label = clipped(&entry.location, width.saturating_sub(20) as usize / CELL_WIDTH);
+                let label = clipped(
+                    &entry.location,
+                    width.saturating_sub(20) as usize / CELL_WIDTH,
+                );
                 add(
-                    ChromeRect::new(4, HEADER_HEIGHT + index as u32 * LIBRARY_ROW_HEIGHT, width - 8, 26),
+                    ChromeRect::new(
+                        4,
+                        HEADER_HEIGHT + index as u32 * LIBRARY_ROW_HEIGHT,
+                        width - 8,
+                        26,
+                    ),
                     entry.action,
                     &label,
                     entry.enabled,
@@ -622,10 +649,15 @@ mod tests {
         let window = app.windows().next().unwrap();
         let mut history = BrowsingHistorySnapshot::default();
         for index in 0..5 {
-            history.record_visit(index, format!("https://example.test/{index}")).unwrap();
+            history
+                .record_visit(index, format!("https://example.test/{index}"))
+                .unwrap();
         }
         let bookmarks = BookmarksSnapshot::default();
-        let selection = LibrarySelection { kind: LibraryKind::History, page: 0 };
+        let selection = LibrarySelection {
+            kind: LibraryKind::History,
+            page: 0,
+        };
         let library = LibraryChrome::new(window, Some(selection), (&history, 7), (&bookmarks, 9));
         assert_eq!(library.entries.len(), LIBRARY_ROWS);
         assert!(library.can_next);
@@ -649,7 +681,10 @@ mod tests {
             revision: 6,
         };
         assert_eq!(library.resolve(stale), None);
-        let selection = LibrarySelection { page: 1, ..selection };
+        let selection = LibrarySelection {
+            page: 1,
+            ..selection
+        };
         let library = LibraryChrome::new(window, Some(selection), (&history, 7), (&bookmarks, 9));
         assert_eq!(library.resolve(first), None);
         assert_eq!(library.entries.len(), 2);
@@ -657,13 +692,18 @@ mod tests {
         assert!(!library.can_next);
 
         history.record_visit(5, "about:blank").unwrap();
-        let selection = LibrarySelection { page: 0, ..selection };
+        let selection = LibrarySelection {
+            page: 0,
+            ..selection
+        };
         let library = LibraryChrome::new(window, Some(selection), (&history, 8), (&bookmarks, 9));
         assert!(!library.entries[0].enabled);
         assert_eq!(library.resolve(library.entries[0].action), None);
         assert_eq!(library.resolve(first), None);
 
-        let layout = ChromeLayout::new(1100, 760, 1.0).unwrap().with_library(true);
+        let layout = ChromeLayout::new(1100, 760, 1.0)
+            .unwrap()
+            .with_library(true);
         assert_eq!(layout.header_height(), HEADER_HEIGHT + LIBRARY_HEIGHT);
         assert!(!layout.contains_content(10.0, f64::from(HEADER_HEIGHT)));
         assert!(layout.contains_content(10.0, f64::from(layout.header_height())));
