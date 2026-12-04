@@ -202,6 +202,11 @@ pub fn run_native_http_navigation_smoke() -> Result<(), Box<dyn std::error::Erro
 }
 
 #[doc(hidden)]
+pub fn run_native_address_navigation_smoke() -> Result<(), Box<dyn std::error::Error>> {
+    platform::run(platform::RunMode::ExitAfterAddressNavigation)
+}
+
+#[doc(hidden)]
 pub fn run_native_profile_cycle_smoke() -> Result<(), Box<dyn std::error::Error>> {
     platform::run(platform::RunMode::ExitAfterProfileCycle)
 }

@@ -106,6 +106,13 @@ jobs:
           if ($process.ExitCode -ne 0) {
             throw "native HTTP navigation smoke test failed with exit code $($process.ExitCode)"
           }
+      - name: Smoke test native address entry and navigation
+        shell: pwsh
+        run: |
+          & ".github/scripts/smoke-address-navigation.ps1" `
+            -Executable ".\target\debug\zorya.exe" `
+            -ScratchRoot (Join-Path $env:RUNNER_TEMP "zorya-address-debug")
+
       - name: Smoke test native profile cycle
         shell: pwsh
         run: |

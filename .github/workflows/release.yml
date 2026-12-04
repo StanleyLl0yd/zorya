@@ -189,6 +189,13 @@ jobs:
             throw "release HTTP navigation smoke test failed with exit code $($process.ExitCode)"
           }
 
+      - name: Smoke test release address entry and navigation
+        shell: pwsh
+        run: |
+          & ".github/scripts/smoke-address-navigation.ps1" `
+            -Executable (Join-Path "target/release" "zorya.exe") `
+            -ScratchRoot (Join-Path $env:RUNNER_TEMP "zorya-address-publish")
+
       - name: Smoke test release committed-page bookmark toggle persistence and reload
         shell: pwsh
         run: |
@@ -256,6 +263,10 @@ jobs:
           if ($process.ExitCode -ne 0) {
             throw "packaged HTTP navigation smoke test failed with exit code $($process.ExitCode)"
           }
+
+          & ".github/scripts/smoke-address-navigation.ps1" `
+            -Executable $packagedExecutable `
+            -ScratchRoot (Join-Path $env:RUNNER_TEMP "zorya-address-publish-package")
 
           & ".github/scripts/smoke-bookmark-toggle.ps1" `
             -Executable $packagedExecutable `

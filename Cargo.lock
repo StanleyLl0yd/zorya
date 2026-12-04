@@ -3456,6 +3456,8 @@ checksum = "34b31d188d9d685a4f9c7b46d6e36631b07058d2cfe190267adce54dc230bf12"
 name = "zorya"
 version = "0.1.0"
 dependencies = [
+ "font-kit",
+ "pathfinder_geometry",
  "png",
  "pollster",
  "rarog-compositor",
@@ -3468,5 +3470,6 @@ dependencies = [
  "rarog-url",
  "reqwest",
  "tokio",
+ "wgpu",
  "winit",
 ]
