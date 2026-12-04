@@ -1263,7 +1263,10 @@ mod tests {
             "Work",
         )
         .unwrap();
-        assert!(matches!(intent.execute(), Err(ProfileCatalogRenameError::Lock(_))));
+        assert!(matches!(
+            intent.execute(),
+            Err(ProfileCatalogRenameError::Lock(_))
+        ));
         assert!(!missing.exists());
     }
 

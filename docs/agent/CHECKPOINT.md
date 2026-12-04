@@ -10,8 +10,8 @@ Published v0.1.0 remains immutable. No Alpha or general Web compatibility claim.
   reviewed head f63a38b9dc89759c20686039d173d3b292377665 had 12/12 checks PASS,
   RC 47356974314 26/26, CI 47356974511, Security 47356974459, CodeQL 47356974577,
   Dependency Review 47356974339 PASS. Exact integrated tree matches reviewed head.
-  Independent exact-main push CI 47388091506, Security 47388091630,
-  CodeQL 47388091901, RC 47388091469 pending at checkpoint.
+  Independent exact-main push CI 47388091506 (all four jobs PASS), Security
+  47388091630, CodeQL 47388091901, RC 47388091469 PASS.
 - #209 previous signed main a2c87f97218592a44b79bb198e8fde3a21c89e6a independent
   CI 47356167384, Security 47356167414, CodeQL 47356166821, RC 47356167063 all PASS.
   #208 and #207 integrated; prior evidence in merged PRs and checkpoint history.
@@ -22,6 +22,8 @@ Published v0.1.0 remains immutable. No Alpha or general Web compatibility claim.
   quinn-proto 0.11.19, quinn-udp 0.5.16, Tokio 1.54.1.
   Actual Cargo resolution 47327636363 artifact 15838350532; lock blob
   bdfc13d728be7c98c4cd0d051c4c2852f72af5d1 (357 packages).
+  Current Cargo.lock blob 15f4bda986047a4e5a3669d4ba9bd26f0c77bafe;
+  no manifest/lock changes in #211.
   Reviewed Windows license inventory 246 dependencies/478 files, SHA-256
   39da23c00b58a75440d9ea09f6f8937d506a825107a3d093bf6d7ab96435e432.
   Four blocking RustSec vulnerabilities resolved. Three existing allowed warnings:
@@ -50,7 +52,13 @@ are fatal. Rename no longer creates a missing root. Extend existing profile-cycl
 native smoke to click New profile, enter name, submit, rename exact new identity and
 then switch to it, checking persisted renamed name and clean visible session. Add
 portable missing-root regression and Windows layout/editor/stale-target regressions.
-All exact-head checks and independent base verification required before integration.
+#211 initial HEAD d9abf5d6f2f5038f7cee143d2575902b3be18b04: Linux portability
+PASS, Windows primary job 145237127039 failed Format before compilation.
+Applied all 29 exact rustfmt hunks in the three changed source files, plus exact
+editor-target submit/cancel binding, conventional select-all, disabling unrelated
+controls while editing, preserving profile selection in short windows, pagination
+for smoke target lookup and associated regressions. Fresh exact-head checks/RC
+required; do not treat initial-head results as verification of corrected head.
 
 Then activate unmaterialized restored tabs via existing Rarog create_view and exact
 activation/reload lifecycle, preserve committed location on failure; representative

@@ -68,10 +68,10 @@ impl ChromeLayout {
     }
 
     pub(crate) fn with_library(mut self, open: bool, profiles: bool) -> Self {
-        let extra = if profiles { LIBRARY_ROW_HEIGHT } else { 0 };
-        self.library_open =
-            open && self.height > (HEADER_HEIGHT + LIBRARY_HEIGHT + extra) * self.scale;
-        self.profile_management = self.library_open && profiles;
+        self.library_open = open && self.height > (HEADER_HEIGHT + LIBRARY_HEIGHT) * self.scale;
+        self.profile_management = self.library_open
+            && profiles
+            && self.height > (HEADER_HEIGHT + LIBRARY_HEIGHT + LIBRARY_ROW_HEIGHT) * self.scale;
         self
     }
 
@@ -166,8 +166,8 @@ pub(crate) enum ChromeAction {
     },
     CycleColorScheme(ColorSchemePreference),
     EditProfileName(ProfileNameTarget),
-    SubmitProfileName,
-    CancelProfileName,
+    SubmitProfileName(ProfileNameTarget),
+    CancelProfileName(ProfileNameTarget),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,7 +186,8 @@ pub(crate) enum ProfileNameTarget {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ProfileNameEditor {
     pub(crate) target: ProfileNameTarget,
-    pub(crate) text: String,
+    text: String,
+    selected: bool,
 }
 
 impl ProfileNameEditor {
@@ -194,16 +195,46 @@ impl ProfileNameEditor {
         Self {
             target,
             text: String::new(),
+            selected: false,
+        }
+    }
+
+    pub(crate) fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub(crate) fn accepts(&self, action: ChromeAction) -> bool {
+        matches!(
+            action,
+            ChromeAction::SubmitProfileName(target) | ChromeAction::CancelProfileName(target)
+                if target == self.target
+        )
+    }
+
+    pub(crate) fn select_all(&mut self) {
+        self.selected = true;
+    }
+
+    pub(crate) fn backspace(&mut self) {
+        if self.selected {
+            self.text.clear();
+            self.selected = false;
+        } else {
+            let _ = self.text.pop();
         }
     }
 
     pub(crate) fn insert(&mut self, input: &str) -> bool {
+        let retained = if self.selected { 0 } else { self.text.len() };
         if input.is_empty()
             || !input.bytes().all(|byte| (b' '..=b'~').contains(&byte))
-            || input.len()
-                > crate::MAX_PROFILE_DISPLAY_NAME_BYTES.saturating_sub(self.text.len())
+            || input.len() > crate::MAX_PROFILE_DISPLAY_NAME_BYTES.saturating_sub(retained)
         {
             return false;
+        }
+        if self.selected {
+            self.text.clear();
+            self.selected = false;
         }
         self.text.push_str(input);
         true
@@ -512,7 +543,9 @@ impl LibraryChrome {
 
     pub(crate) fn allows_profile_name(&self, target: ProfileNameTarget) -> bool {
         if self.profile_unavailable
-            || !self.selection.is_some_and(|selection| selection.kind == LibraryKind::Profiles)
+            || !self
+                .selection
+                .is_some_and(|selection| selection.kind == LibraryKind::Profiles)
         {
             return false;
         }
@@ -733,8 +766,15 @@ impl ChromeFrame {
             for (index, entry) in library.entries.iter().enumerate() {
                 let y = HEADER_HEIGHT + index as u32 * LIBRARY_ROW_HEIGHT;
                 let rename = entry.rename.filter(|_| layout.profile_management);
-                let row_width = if rename.is_some() { width - 96 } else { width - 8 };
-                let label = clipped(&entry.text, row_width.saturating_sub(12) as usize / CELL_WIDTH);
+                let row_width = if rename.is_some() {
+                    width - 96
+                } else {
+                    width - 8
+                };
+                let label = clipped(
+                    &entry.text,
+                    row_width.saturating_sub(12) as usize / CELL_WIDTH,
+                );
                 add(
                     ChromeRect::new(4, y, row_width, 26),
                     entry.action,
@@ -748,7 +788,10 @@ impl ChromeFrame {
                         ChromeAction::EditProfileName(target),
                         "Rename",
                         library.editor.is_none() && library.allows_profile_name(target),
-                        library.editor.as_ref().is_some_and(|editor| editor.target == target),
+                        library
+                            .editor
+                            .as_ref()
+                            .is_some_and(|editor| editor.target == target),
                     );
                 }
             }
@@ -757,7 +800,8 @@ impl ChromeFrame {
                 if let Some(editor) = &library.editor {
                     let field_width = width - 168;
                     let cells = field_width.saturating_sub(12) as usize / CELL_WIDTH;
-                    let label = format!("Name: {}", editor.text);
+                    let prefix = if editor.selected { "All: " } else { "Name: " };
+                    let label = format!("{prefix}{}", editor.text());
                     let label = if label.len() > cells {
                         format!("...{}", &label[label.len() - cells.saturating_sub(3)..])
                     } else {
@@ -765,14 +809,14 @@ impl ChromeFrame {
                     };
                     add(
                         ChromeRect::new(4, y, field_width, 26),
-                        ChromeAction::SubmitProfileName,
+                        ChromeAction::SubmitProfileName(editor.target),
                         &label,
                         false,
                         true,
                     );
                     add(
                         ChromeRect::new(width - 160, y, 76, 26),
-                        ChromeAction::SubmitProfileName,
+                        ChromeAction::SubmitProfileName(editor.target),
                         match editor.target {
                             ProfileNameTarget::Create { .. } => "Create",
                             ProfileNameTarget::Rename { .. } => "Save",
@@ -782,7 +826,7 @@ impl ChromeFrame {
                     );
                     add(
                         ChromeRect::new(width - 80, y, 76, 26),
-                        ChromeAction::CancelProfileName,
+                        ChromeAction::CancelProfileName(editor.target),
                         "Cancel",
                         true,
                         false,
@@ -798,6 +842,14 @@ impl ChromeFrame {
                         library.allows_profile_name(target),
                         false,
                     );
+                }
+            }
+        }
+
+        if let Some(editor) = &library.editor {
+            for button in &mut buttons {
+                if !editor.accepts(button.action) {
+                    button.enabled = false;
                 }
             }
         }
@@ -1024,6 +1076,21 @@ mod tests {
         assert!(!library.allows_profile_name(library.entries[0].rename.unwrap()));
         let rename = library.entries[1].rename.unwrap();
         assert!(library.allows_profile_name(rename));
+        let ProfileNameTarget::Rename {
+            selection,
+            storage_id,
+            revision,
+            generation,
+        } = rename
+        else {
+            panic!("expected rename target");
+        };
+        assert!(!library.allows_profile_name(ProfileNameTarget::Rename {
+            selection,
+            storage_id,
+            revision,
+            generation: generation + 1,
+        }));
         assert!(library.allows_profile_name(ProfileNameTarget::Create { revision: 1 }));
         let action = library.entries[1].action;
         assert!(library.allows_profile_selection(action));
@@ -1062,12 +1129,25 @@ mod tests {
         assert!(!editor.insert("é"));
         assert!(editor.insert(" Work"));
         assert!(!editor.is_valid());
-        editor.text.clear();
+        editor.select_all();
+        assert_eq!(editor.text(), " Work");
         assert!(editor.insert("Work"));
         assert!(editor.is_valid());
         assert!(editor.insert(&"x".repeat(crate::MAX_PROFILE_DISPLAY_NAME_BYTES - 4)));
         assert!(!editor.insert("x"));
         assert!(editor.is_valid());
+        editor.select_all();
+        assert!(!editor.insert("\n"));
+        assert_eq!(editor.text().len(), crate::MAX_PROFILE_DISPLAY_NAME_BYTES);
+        editor.backspace();
+        assert!(editor.text().is_empty());
+        assert!(editor.accepts(ChromeAction::SubmitProfileName(editor.target)));
+        assert!(!editor.accepts(ChromeAction::SubmitProfileName(
+            ProfileNameTarget::Create { revision: 2 }
+        )));
+        assert!(!editor.accepts(ChromeAction::CancelProfileName(
+            ProfileNameTarget::Create { revision: 2 }
+        )));
     }
 
     #[test]
@@ -1085,7 +1165,9 @@ mod tests {
         let short = ChromeLayout::new(640, HEADER_HEIGHT + LIBRARY_HEIGHT + 1, 1.0)
             .unwrap()
             .with_library(true, true);
+        assert!(short.library_open);
         assert!(!short.profile_management);
+        assert_eq!(short.header_height(), HEADER_HEIGHT + LIBRARY_HEIGHT);
     }
 
     #[test]
