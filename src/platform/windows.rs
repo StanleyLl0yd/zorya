@@ -3785,12 +3785,10 @@ impl NativeShell {
             MouseScrollDelta::PixelDelta(position) => -position.y,
         };
         if pixels.is_finite() {
-            self.queue_web_scroll(
-                pixels.clamp(
-                    -f64::from(MAX_ROOT_SCROLL_DELTA),
-                    f64::from(MAX_ROOT_SCROLL_DELTA),
-                ) as f32,
-            );
+            self.queue_web_scroll(pixels.clamp(
+                -f64::from(MAX_ROOT_SCROLL_DELTA),
+                f64::from(MAX_ROOT_SCROLL_DELTA),
+            ) as f32);
         }
     }
 
@@ -4543,10 +4541,8 @@ impl NativeShell {
                                         );
                                         return;
                                     };
-                                    self.cursor_position = Some((
-                                        20.0,
-                                        f64::from(frame.layout.header_height() + 20),
-                                    ));
+                                    self.cursor_position =
+                                        Some((20.0, f64::from(frame.layout.header_height() + 20)));
                                     self.handle_web_wheel(MouseScrollDelta::LineDelta(0.0, -3.0));
                                     if self.pending_scroll.is_none() {
                                         self.fail(

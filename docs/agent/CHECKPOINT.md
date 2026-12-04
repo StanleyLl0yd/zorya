@@ -65,3 +65,12 @@ Complete mandatory release audit, exact-main CI/security/RC/provenance, version/
 and real browser scenario evidence before publishing. Container has git but no Cargo,
 rustc or Windows runtime; use the existing GitHub Actions for verification.
 
+
+## Verification correction
+Exact candidate ac07f88a8aa29d6e8c385f584ea4e181ff9fbc2f: RC 47339855657,
+Dependency Review 47339855612, Security 47339855649 and CodeQL 47339855688 PASS.
+CI 47339855654 Windows primary failed Format (job 145072108330); five exact
+rustfmt hunks in engine.rs and platform/windows.rs applied without semantic changes.
+Revalidate this corrected commit on all gates. #209 dependent draft had RC
+47341353719 PASS (26/26); reconcile with corrected #208 and protected main before
+retarget/full CI. Current exact verification recorded in PR comments.
