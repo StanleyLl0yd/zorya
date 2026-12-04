@@ -26,7 +26,7 @@ This package is an experimental Windows build of Zorya, a desktop browser powere
 - Vertical wheel scrolling of committed HTTP(S) documents is available in the next candidate through Rarog's root-scroll API. Nested scrolling, horizontal scrolling and Web-content keyboard, pointer and IME events remain unavailable.
 - Page-title observation is not wired yet, so current committed-page bookmarks use an empty title.
 - Full GPU device-loss recovery is not available yet pending a stable Rarog recovery contract.
-- Profile/settings/history/bookmark/session persistence exists, but broader management UI, profile create/rename/delete UX, history UI and bookmark management UI are not complete.
+- Profile/settings/history/bookmark/session persistence exists. The candidate includes paged native History and Bookmarks access and a committed-page Save/Remove control; broader management UI and profile create/rename/delete UX are not complete.
 - Downloads, installer and updater are not implemented yet.
 - The executable is not code-signed, so Windows may show a reputation or SmartScreen warning.
 
@@ -48,7 +48,9 @@ The next development candidate adds explicit HTTP(S) startup navigation:
 
 This opens the requested document in the active startup tab, replacing its automatic restored-page reload while keeping the existing session and history. Input is validated using Rarog's canonical URL parser and the existing persistence size limits. Unsupported schemes, embedded credentials and malformed or oversized input fail before native startup. A failed initial document navigation exits with a generic error. The existing native HTTP smoke exercises this startup path. The historical published 0.1.0 package does not support this option.
 
-In the next candidate, click the address field or press Ctrl+L, enter an absolute HTTP(S) URL and press Enter. Escape cancels editing. Basic ASCII address editing, clickable tab selection/new/close and Back/Forward/Reload/Stop use the same product navigation state. The independent page-Origin row reflects the actual committed Rarog document, not an edited or pending address. The native address smoke exercises field hit testing, rejection of an unsupported scheme, HTTP navigation, post-commit presentation and vertical root scrolling.
+In the next candidate, click the address field or press Ctrl+L, enter an absolute HTTP(S) URL and press Enter. Escape cancels editing. Basic ASCII address editing, clickable tab selection/new/close and Back/Forward/Reload/Stop use the same product navigation state. The independent page-Origin row reflects the actual committed Rarog document, not an edited or pending address. The native address smoke exercises field hit testing, rejection of an unsupported scheme, HTTP navigation, post-commit presentation, vertical root scrolling, Save/Remove and fresh navigation from the actual presented bookmark and history lists.
+
+Use History (Ctrl+H) or Bookmarks (Ctrl+Shift+B) to browse the active profile's entries three at a time; the arrow buttons change pages. Click an enabled HTTP(S) entry to navigate in the current tab. Save/Remove toggles a presented committed HTTP(S) page; Escape closes the list. Other schemes remain unavailable through this list. These controls are next-candidate functionality, not features of the published 0.1.0 package.
 
 To verify the packaged version without opening a window:
 

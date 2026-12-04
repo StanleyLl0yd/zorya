@@ -12,8 +12,8 @@ Published v0.1.0 remains immutable. No Alpha or general Web compatibility claim.
   RC 47337099490 26/26 steps PASS; CI 47337099254, Security 47337099242,
   CodeQL 47337099310, Dependency Review 47337099284 PASS.
   Main tree identical to reviewed head; branch retired.
-- Exact-main push runs: CI 47338128604, RC 47338128438, Security 47338128483,
-  CodeQL 47338128477 pending at branch creation. Verify exact outcomes.
+- Exact-main push runs: CI 47338128604 PASS, RC 47338128438 PASS,
+  Security 47338128483 PASS, CodeQL 47338128477 PASS. All four exact-main workflows PASS.
 - #206 integrated secure Rarog pins and startup HTTP(S) navigation; previous signed
   main `9153bb12ec73bd3698ec03516e773932fba6579c` independently verified 4/4.
 - Rarog #356 merged signed `55da9d3478cb260614e8788573d4fb4e60b9f592`;
@@ -46,7 +46,12 @@ Three direct edges to already locked Windows packages; unchanged license invento
 Hosted debug/release/packaged address smoke passed. Physical Windows tests pending.
 
 ## Active next slice
-Branch `product/preview-root-scroll` from signed main above. Public pinned Rarog
+Branch `product/preview-root-scroll`, [#208](https://github.com/StanleyLl0yd/zorya/pull/208),
+corrected HEAD `ac07f88a8aa29d6e8c385f584ea4e181ff9fbc2f`, tree
+`0168764ccc1c460b0aad0686d98880c6c2089ea2`, from signed main above.
+Windows RC 47339855657 PASS (26/26 steps), Dependency Review 47339855612 PASS;
+CI 47339855654, Security 47339855649, CodeQL 47339855688 pending at checkpoint.
+Public pinned Rarog
 `View::scroll_root_by` supports vertical root scrolling without DOM input dispatch.
 Candidate binds bounded coalesced wheel movement to exact presented profile, tab,
 generation, viewport and Host-minted committed-document authority; revalidates live
@@ -66,11 +71,35 @@ and real browser scenario evidence before publishing. Container has git but no C
 rustc or Windows runtime; use the existing GitHub Actions for verification.
 
 
-## Verification correction
-Exact candidate ac07f88a8aa29d6e8c385f584ea4e181ff9fbc2f: RC 47339855657,
-Dependency Review 47339855612, Security 47339855649 and CodeQL 47339855688 PASS.
-CI 47339855654 Windows primary failed Format (job 145072108330); five exact
-rustfmt hunks in engine.rs and platform/windows.rs applied without semantic changes.
-Revalidate this corrected commit on all gates. #209 dependent draft had RC
-47341353719 PASS (26/26); reconcile with corrected #208 and protected main before
-retarget/full CI. Current exact verification recorded in PR comments.
+## Following product slice (draft, dependent on #208)
+Branch `product/preview-library`, [#209](https://github.com/StanleyLl0yd/zorya/pull/209),
+derives from #208 corrected source `ac07f88a8aa29d6e8c385f584ea4e181ff9fbc2f`.
+Candidate adds native History and Bookmarks panels, three entries per page, stable
+entry ID + exact profile mutation revision + current page revalidation, canonical HTTP(S) reopening,
+and Save/Remove on the exact presented committed remote document. Panels close on
+neutral handoffs and do not overlay Web content. Windows unit layout/paging regression covers stale revisions, wrong page and unsupported
+locations; extended native address smoke exercises Save,
+bookmark reopening, history reopening and Remove through actual chrome hit tests;
+all exact-head checks remain required before integration. Keep #208 separate;
+retarget/reconcile after its protected squash, then verify exact candidate and review.
+No physical Windows or release claim. No new dependencies or upstream changes.
+
+## Verification update
+#208 corrected rustfmt HEAD `13eb2503e58b838a2e416ace114d725f5da03653`, tree
+`4e0acf9c94a3ef137822168ae8310f313b46f3d9`. Previous ac07 candidate RC,
+Dependency Review, Security, CodeQL PASS; Windows CI failed Format only before
+compile/tests (job 145072108330). Exact formatter corrections carried into this
+library branch with ancestry preserved. Previous library RC 47341353719 PASS
+26/26, artifact 15847530100. Review evidence: #209 comment 7413069729.
+Fresh full verification required; no release or physical Windows claim.
+
+## 2026-12-04 integration update
+#208 integrated via protected squash, signed main `5f6ca8cc80f0ab8e1cd5b739956f45d451f2be73`,
+tree `4e0acf9c94a3ef137822168ae8310f313b46f3d9`, identical to reviewed head.
+Independent exact-main CI 47350375656, Security 47350375383, CodeQL 47350375365,
+RC 47350375443 all PASS. #209 reconciled on main at df08c861; RC 47350487791,
+Security 47350487609, CodeQL 47350487488, Dependency Review 47350487471 PASS;
+Linux and MSRV PASS, Windows format failure job 145101304861. All 22 exact rustfmt
+hunks applied here; fresh exact-head checks required. #210 existing-profile candidate
+409830e6 RC 47347615463 PASS; carry library corrections before its main-targeted CI.
+No physical Windows acceptance, Rarog change, privileged capability or release.

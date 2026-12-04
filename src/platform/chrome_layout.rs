@@ -1,7 +1,13 @@
-use crate::{BrowserWindow, PresentationGeneration, ProfileId, ReloadControl, TabId};
+use crate::{
+    BookmarkId, BookmarksSnapshot, BrowserWindow, BrowsingHistorySnapshot, BrowsingHistoryVisitId,
+    PresentationGeneration, ProfileId, ReloadControl, TabId,
+};
 use std::collections::BTreeSet;
 
-pub(crate) const HEADER_HEIGHT: u32 = 88;
+pub(crate) const HEADER_HEIGHT: u32 = 120;
+const LIBRARY_ROWS: usize = 3;
+const LIBRARY_ROW_HEIGHT: u32 = 28;
+const LIBRARY_HEIGHT: u32 = LIBRARY_ROWS as u32 * LIBRARY_ROW_HEIGHT;
 const MIN_WIDTH: u32 = 360;
 const MAX_WIDTH: u32 = 16_384;
 const CELL_WIDTH: usize = 10;
@@ -40,6 +46,7 @@ pub(crate) struct ChromeLayout {
     pub(crate) width: u32,
     pub(crate) height: u32,
     pub(crate) scale: u32,
+    library_open: bool,
 }
 
 impl ChromeLayout {
@@ -53,11 +60,17 @@ impl ChromeLayout {
                 width,
                 height,
                 scale,
+                library_open: false,
             })
     }
 
+    pub(crate) fn with_library(mut self, open: bool) -> Self {
+        self.library_open = open && self.height > (HEADER_HEIGHT + LIBRARY_HEIGHT) * self.scale;
+        self
+    }
+
     pub(crate) const fn header_height(self) -> u32 {
-        HEADER_HEIGHT * self.scale
+        (HEADER_HEIGHT + if self.library_open { LIBRARY_HEIGHT } else { 0 }) * self.scale
     }
 
     pub(crate) const fn content_height(self) -> u32 {
@@ -92,6 +105,24 @@ impl ChromeLayout {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LibraryKind {
+    History,
+    Bookmarks,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct LibrarySelection {
+    pub(crate) kind: LibraryKind,
+    pub(crate) page: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LibraryEntryId {
+    Visit(BrowsingHistoryVisitId),
+    Bookmark(BookmarkId),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ChromeAction {
     SelectTab(TabId),
     PreviousTab,
@@ -104,6 +135,17 @@ pub(crate) enum ChromeAction {
     Stop,
     FocusAddress,
     SubmitAddress,
+    ToggleLibrary(LibraryKind),
+    LibraryPage {
+        selection: LibrarySelection,
+        forward: bool,
+    },
+    OpenLibraryItem {
+        selection: LibrarySelection,
+        id: LibraryEntryId,
+        revision: u64,
+    },
+    ToggleBookmark(bool),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -230,6 +272,111 @@ pub(crate) fn clipped(text: &str, cells: usize) -> String {
     }
 }
 
+struct LibraryEntry {
+    action: ChromeAction,
+    location: String,
+    enabled: bool,
+}
+
+pub(crate) struct LibraryChrome {
+    selection: Option<LibrarySelection>,
+    entries: Vec<LibraryEntry>,
+    pub(crate) can_previous: bool,
+    pub(crate) can_next: bool,
+    pub(crate) bookmarked: Option<bool>,
+}
+
+impl LibraryChrome {
+    pub(crate) fn new(
+        window: &BrowserWindow,
+        selection: Option<LibrarySelection>,
+        history: (&BrowsingHistorySnapshot, u64),
+        bookmarks: (&BookmarksSnapshot, u64),
+    ) -> Self {
+        let bookmarked = window
+            .active_tab()
+            .filter(|tab| !tab.navigation().is_loading())
+            .and_then(|_| window.active_committed_location())
+            .filter(|location| crate::validate_startup_location(location).is_ok())
+            .map(|location| {
+                bookmarks
+                    .0
+                    .bookmarks()
+                    .iter()
+                    .any(|bookmark| bookmark.location() == location)
+            });
+        let mut result = Self {
+            selection,
+            entries: Vec::new(),
+            can_previous: false,
+            can_next: false,
+            bookmarked,
+        };
+        let Some(selection) = selection else {
+            return result;
+        };
+        let offset = selection.page.saturating_mul(LIBRARY_ROWS);
+        let mut add = |id, revision, location: &str| {
+            result.entries.push(LibraryEntry {
+                action: ChromeAction::OpenLibraryItem {
+                    selection,
+                    id,
+                    revision,
+                },
+                location: location.to_owned(),
+                enabled: crate::validate_startup_location(location).is_ok(),
+            });
+        };
+        let count = match selection.kind {
+            LibraryKind::History => {
+                for visit in history
+                    .0
+                    .visits()
+                    .iter()
+                    .rev()
+                    .skip(offset)
+                    .take(LIBRARY_ROWS)
+                {
+                    add(
+                        LibraryEntryId::Visit(visit.id()),
+                        history.1,
+                        visit.location(),
+                    );
+                }
+                history.0.len()
+            }
+            LibraryKind::Bookmarks => {
+                for bookmark in bookmarks
+                    .0
+                    .bookmarks()
+                    .iter()
+                    .rev()
+                    .skip(offset)
+                    .take(LIBRARY_ROWS)
+                {
+                    add(
+                        LibraryEntryId::Bookmark(bookmark.id()),
+                        bookmarks.1,
+                        bookmark.location(),
+                    );
+                }
+                bookmarks.0.len()
+            }
+        };
+        result.can_previous = selection.page > 0;
+        result.can_next = offset.saturating_add(LIBRARY_ROWS) < count;
+        result
+    }
+
+    pub(crate) fn resolve(&self, action: ChromeAction) -> Option<String> {
+        let entry = self
+            .entries
+            .iter()
+            .find(|entry| entry.enabled && entry.action == action)?;
+        crate::validate_startup_location(&entry.location).ok()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ChromeFrame {
     pub(crate) layout: ChromeLayout,
@@ -255,6 +402,7 @@ impl ChromeFrame {
         generation: PresentationGeneration,
         cursor: Option<AddressCursor>,
         materialized_tabs: &BTreeSet<TabId>,
+        library: &LibraryChrome,
     ) -> Option<Self> {
         let snapshot = window.chrome_snapshot()?;
         let tab = snapshot.active_tab();
@@ -347,6 +495,78 @@ impl ChromeFrame {
             false,
         );
 
+        for (x, button_width, kind, label) in [
+            (4, 82, LibraryKind::History, "History"),
+            (90, 104, LibraryKind::Bookmarks, "Bookmarks"),
+        ] {
+            add(
+                ChromeRect::new(x, 90, button_width, 26),
+                ChromeAction::ToggleLibrary(kind),
+                label,
+                true,
+                library
+                    .selection
+                    .is_some_and(|selection| selection.kind == kind),
+            );
+        }
+        let bookmarked = library.bookmarked.unwrap_or(false);
+        add(
+            ChromeRect::new(198, 90, 80, 26),
+            ChromeAction::ToggleBookmark(bookmarked),
+            if bookmarked { "Remove" } else { "Save" },
+            library.bookmarked.is_some(),
+            bookmarked,
+        );
+        if let Some(selection) = library.selection.filter(|_| layout.library_open) {
+            add(
+                ChromeRect::new(width - 76, 90, 34, 26),
+                ChromeAction::LibraryPage {
+                    selection,
+                    forward: false,
+                },
+                "<",
+                library.can_previous,
+                false,
+            );
+            add(
+                ChromeRect::new(width - 38, 90, 34, 26),
+                ChromeAction::LibraryPage {
+                    selection,
+                    forward: true,
+                },
+                ">",
+                library.can_next,
+                false,
+            );
+            if library.entries.is_empty() {
+                add(
+                    ChromeRect::new(4, HEADER_HEIGHT, width - 8, 26),
+                    ChromeAction::ToggleLibrary(selection.kind),
+                    "No entries",
+                    false,
+                    false,
+                );
+            }
+            for (index, entry) in library.entries.iter().enumerate() {
+                let label = clipped(
+                    &entry.location,
+                    width.saturating_sub(20) as usize / CELL_WIDTH,
+                );
+                add(
+                    ChromeRect::new(
+                        4,
+                        HEADER_HEIGHT + index as u32 * LIBRARY_ROW_HEIGHT,
+                        width - 8,
+                        26,
+                    ),
+                    entry.action,
+                    &label,
+                    entry.enabled,
+                    false,
+                );
+            }
+        }
+
         let address_rect = ChromeRect::new(188, 34, width - 192, 28);
         let cursor = cursor.filter(|cursor| cursor.tab == tab && snapshot.address_bar_editing());
         let address = display_ascii(snapshot.address_text());
@@ -420,7 +640,77 @@ mod tests {
             assert!(layout.point(f64::NAN, 0.0).is_none());
         }
         assert!(ChromeLayout::new(100, 800, 1.0).is_none());
-        assert!(ChromeLayout::new(1200, 88, 1.0).is_none());
+        assert!(ChromeLayout::new(1200, HEADER_HEIGHT, 1.0).is_none());
+    }
+
+    #[test]
+    fn library_pages_keep_stable_ids_and_revisions_and_stay_inside_chrome() {
+        let app = BrowserApp::bootstrap().unwrap();
+        let window = app.windows().next().unwrap();
+        let mut history = BrowsingHistorySnapshot::default();
+        for index in 0..5 {
+            history
+                .record_visit(index, format!("https://example.test/{index}"))
+                .unwrap();
+        }
+        let bookmarks = BookmarksSnapshot::default();
+        let selection = LibrarySelection {
+            kind: LibraryKind::History,
+            page: 0,
+        };
+        let library = LibraryChrome::new(window, Some(selection), (&history, 7), (&bookmarks, 9));
+        assert_eq!(library.entries.len(), LIBRARY_ROWS);
+        assert!(library.can_next);
+        assert!(!library.can_previous);
+        assert_eq!(
+            library.entries[0].action,
+            ChromeAction::OpenLibraryItem {
+                selection,
+                id: LibraryEntryId::Visit(history.visits()[4].id()),
+                revision: 7,
+            }
+        );
+        let first = library.entries[0].action;
+        assert_eq!(
+            library.resolve(first).as_deref(),
+            Some("https://example.test/4")
+        );
+        let stale = ChromeAction::OpenLibraryItem {
+            selection,
+            id: LibraryEntryId::Visit(history.visits()[4].id()),
+            revision: 6,
+        };
+        assert_eq!(library.resolve(stale), None);
+        let selection = LibrarySelection {
+            page: 1,
+            ..selection
+        };
+        let library = LibraryChrome::new(window, Some(selection), (&history, 7), (&bookmarks, 9));
+        assert_eq!(library.resolve(first), None);
+        assert_eq!(library.entries.len(), 2);
+        assert!(library.can_previous);
+        assert!(!library.can_next);
+
+        history.record_visit(5, "about:blank").unwrap();
+        let selection = LibrarySelection {
+            page: 0,
+            ..selection
+        };
+        let library = LibraryChrome::new(window, Some(selection), (&history, 8), (&bookmarks, 9));
+        assert!(!library.entries[0].enabled);
+        assert_eq!(library.resolve(library.entries[0].action), None);
+        assert_eq!(library.resolve(first), None);
+
+        let layout = ChromeLayout::new(1100, 760, 1.0)
+            .unwrap()
+            .with_library(true);
+        assert_eq!(layout.header_height(), HEADER_HEIGHT + LIBRARY_HEIGHT);
+        assert!(!layout.contains_content(10.0, f64::from(HEADER_HEIGHT)));
+        assert!(layout.contains_content(10.0, f64::from(layout.header_height())));
+        let short = ChromeLayout::new(1100, HEADER_HEIGHT + 1, 1.0)
+            .unwrap()
+            .with_library(true);
+        assert!(!short.library_open);
     }
 
     #[test]
