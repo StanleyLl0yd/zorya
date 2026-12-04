@@ -144,6 +144,16 @@ impl ProfileLock {
         let root = root.into();
         prepare_profile_storage_paths(&root)
             .map_err(|error| profile_path_error("prepare profile storage paths", error))?;
+        Self::acquire_verified_root(root)
+    }
+
+    pub(crate) fn acquire_existing(root: PathBuf) -> Result<Self, ProfileLockError> {
+        verify_profile_storage_paths(&root)
+            .map_err(|error| profile_path_error("verify profile storage paths", error))?;
+        Self::acquire_verified_root(root)
+    }
+
+    fn acquire_verified_root(root: PathBuf) -> Result<Self, ProfileLockError> {
         let path = root.join(PROFILE_LOCK_FILE_NAME);
         let owner = next_owner()?;
 

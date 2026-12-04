@@ -117,6 +117,8 @@ The UI projects browser model snapshots into immutable chrome frames bound to th
 
 The native History/Bookmarks strip expands only within the privileged chrome region, shrinking the Web viewport. It derives at most three rows from the exact active profile's in-memory snapshots. Row actions retain stable persisted entry identity and mutation revision, and revalidate those against the active profile before canonical HTTP(S) navigation; display labels are never navigation authority. Profile/tab handoffs close the list. The Save/Remove action additionally checks the exact presented remote-document authority and expected bookmark membership before using the existing scheduled profile persistence path.
 
+The next profile/settings slice shares the bounded browser-owned strip for existing-profile selection. Catalog I/O runs on the profile worker. Profile selection carries the exact storage identity as well as root; worker preparation acquires an existing storage root and checks identity under the lock before loading settings or other user data. The visible Theme control uses the active profile's typed preference and existing scheduled persistence; it does not grant Web capabilities. Profile creation, rename and deletion UI are separate.
+
 ### Privileged address-bar state
 
 Address-bar editing is window-owned privileged chrome state, not part of the Web document and not a property of a Rarog View. `AddressBarState` binds an active edit to the stable `TabId` that was active when editing began. Switching away from that tab or closing it cancels the edit so unfinished chrome input cannot later target another tab by position.

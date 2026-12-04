@@ -18,7 +18,7 @@ experimental Windows 10/11 browsing workflow within a declared supported scope:
   Windows license inventory, verify protected main and full release-candidate gates.
 - Real document navigation: explicit launch URL, visible editable address bar, visible tab strip,
   usable new/select/close tabs, back/forward/reload/stop, loading/error state.
-- Connect existing profile/session/history/bookmark functionality to native user controls. Candidate: bounded paged History/Bookmarks access, HTTP(S) reopening and a committed-page Save/Remove button; broader profile and library management remain.
+- Connect existing profile/session/history/bookmark functionality to native user controls. Candidate: bounded paged History/Bookmarks access, HTTP(S) reopening and a committed-page Save/Remove button; following candidate adds a paged existing-profile picker and visible native-window theme control. Profile creation/rename/delete and broader library management remain.
 - Use only reviewed Rarog interfaces for real Web input, links, scrolling, forms and resources. The current slice wires vertical root scrolling through the pinned public View contract; nested scrolling and general input remain separate.
   Unsupported engine-dependent operations remain explicitly unavailable. Verify actual supported
   behavior with native fixtures and representative Web scenarios.

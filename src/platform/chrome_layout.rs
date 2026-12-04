@@ -1,10 +1,11 @@
 use crate::{
     BookmarkId, BookmarksSnapshot, BrowserWindow, BrowsingHistorySnapshot, BrowsingHistoryVisitId,
-    PresentationGeneration, ProfileId, ReloadControl, TabId,
+    ColorSchemePreference, PresentationGeneration, ProfileCatalogEntry, ProfileId,
+    ProfileStorageId, ReloadControl, TabId,
 };
 use std::collections::BTreeSet;
 
-pub(crate) const HEADER_HEIGHT: u32 = 120;
+pub(crate) const HEADER_HEIGHT: u32 = 152;
 const LIBRARY_ROWS: usize = 3;
 const LIBRARY_ROW_HEIGHT: u32 = 28;
 const LIBRARY_HEIGHT: u32 = LIBRARY_ROWS as u32 * LIBRARY_ROW_HEIGHT;
@@ -108,6 +109,7 @@ impl ChromeLayout {
 pub(crate) enum LibraryKind {
     History,
     Bookmarks,
+    Profiles,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -146,6 +148,12 @@ pub(crate) enum ChromeAction {
         revision: u64,
     },
     ToggleBookmark(bool),
+    SelectProfile {
+        selection: LibrarySelection,
+        storage_id: ProfileStorageId,
+        revision: u64,
+    },
+    CycleColorScheme(ColorSchemePreference),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -274,8 +282,18 @@ pub(crate) fn clipped(text: &str, cells: usize) -> String {
 
 struct LibraryEntry {
     action: ChromeAction,
-    location: String,
+    text: String,
     enabled: bool,
+    selected: bool,
+}
+
+pub(crate) struct ProfileChrome<'a> {
+    pub(crate) active: ProfileStorageId,
+    pub(crate) name: &'a str,
+    pub(crate) preference: ColorSchemePreference,
+    pub(crate) entries: &'a [ProfileCatalogEntry],
+    pub(crate) revision: u64,
+    pub(crate) unavailable: bool,
 }
 
 pub(crate) struct LibraryChrome {
@@ -284,6 +302,9 @@ pub(crate) struct LibraryChrome {
     pub(crate) can_previous: bool,
     pub(crate) can_next: bool,
     pub(crate) bookmarked: Option<bool>,
+    profile_name: String,
+    preference: ColorSchemePreference,
+    profile_unavailable: bool,
 }
 
 impl LibraryChrome {
@@ -292,6 +313,7 @@ impl LibraryChrome {
         selection: Option<LibrarySelection>,
         history: (&BrowsingHistorySnapshot, u64),
         bookmarks: (&BookmarksSnapshot, u64),
+        profile: ProfileChrome<'_>,
     ) -> Self {
         let bookmarked = window
             .active_tab()
@@ -311,6 +333,9 @@ impl LibraryChrome {
             can_previous: false,
             can_next: false,
             bookmarked,
+            profile_name: profile.name.to_owned(),
+            preference: profile.preference,
+            profile_unavailable: profile.unavailable,
         };
         let Some(selection) = selection else {
             return result;
@@ -323,8 +348,9 @@ impl LibraryChrome {
                     id,
                     revision,
                 },
-                location: location.to_owned(),
+                text: location.to_owned(),
                 enabled: crate::validate_startup_location(location).is_ok(),
+                selected: false,
             });
         };
         let count = match selection.kind {
@@ -362,6 +388,32 @@ impl LibraryChrome {
                 }
                 bookmarks.0.len()
             }
+            LibraryKind::Profiles => {
+                let complete = profile
+                    .entries
+                    .iter()
+                    .filter_map(|entry| Some((entry.storage_id()?, entry.display_name()?)))
+                    .collect::<Vec<_>>();
+                for (index, (id, name)) in complete
+                    .iter()
+                    .copied()
+                    .enumerate()
+                    .skip(offset)
+                    .take(LIBRARY_ROWS)
+                {
+                    result.entries.push(LibraryEntry {
+                        action: ChromeAction::SelectProfile {
+                            selection,
+                            storage_id: id,
+                            revision: profile.revision,
+                        },
+                        text: format!("{}. {name}", index + 1),
+                        enabled: id != profile.active,
+                        selected: id == profile.active,
+                    });
+                }
+                complete.len()
+            }
         };
         result.can_previous = selection.page > 0;
         result.can_next = offset.saturating_add(LIBRARY_ROWS) < count;
@@ -373,7 +425,18 @@ impl LibraryChrome {
             .entries
             .iter()
             .find(|entry| entry.enabled && entry.action == action)?;
-        crate::validate_startup_location(&entry.location).ok()
+        if !matches!(action, ChromeAction::OpenLibraryItem { .. }) {
+            return None;
+        }
+        crate::validate_startup_location(&entry.text).ok()
+    }
+
+    pub(crate) fn allows_profile_selection(&self, action: ChromeAction) -> bool {
+        matches!(action, ChromeAction::SelectProfile { .. })
+            && self
+                .entries
+                .iter()
+                .any(|entry| entry.enabled && entry.action == action)
     }
 }
 
@@ -517,6 +580,36 @@ impl ChromeFrame {
             library.bookmarked.is_some(),
             bookmarked,
         );
+        let profile_label = if library.profile_unavailable {
+            "Profile unavailable".to_owned()
+        } else {
+            format!("Profiles: {}", library.profile_name)
+        };
+        let profile_label = clipped(
+            &profile_label,
+            width.saturating_sub(178) as usize / CELL_WIDTH,
+        );
+        add(
+            ChromeRect::new(4, 122, width - 166, 26),
+            ChromeAction::ToggleLibrary(LibraryKind::Profiles),
+            &profile_label,
+            true,
+            library
+                .selection
+                .is_some_and(|selection| selection.kind == LibraryKind::Profiles),
+        );
+        let theme = match library.preference {
+            ColorSchemePreference::System => "Theme: System",
+            ColorSchemePreference::Light => "Theme: Light",
+            ColorSchemePreference::Dark => "Theme: Dark",
+        };
+        add(
+            ChromeRect::new(width - 158, 122, 154, 26),
+            ChromeAction::CycleColorScheme(library.preference),
+            theme,
+            true,
+            false,
+        );
         if let Some(selection) = library.selection.filter(|_| layout.library_open) {
             add(
                 ChromeRect::new(width - 76, 90, 34, 26),
@@ -542,16 +635,17 @@ impl ChromeFrame {
                 add(
                     ChromeRect::new(4, HEADER_HEIGHT, width - 8, 26),
                     ChromeAction::ToggleLibrary(selection.kind),
-                    "No entries",
+                    if selection.kind == LibraryKind::Profiles && library.profile_unavailable {
+                        "Profiles unavailable"
+                    } else {
+                        "No entries"
+                    },
                     false,
                     false,
                 );
             }
             for (index, entry) in library.entries.iter().enumerate() {
-                let label = clipped(
-                    &entry.location,
-                    width.saturating_sub(20) as usize / CELL_WIDTH,
-                );
+                let label = clipped(&entry.text, width.saturating_sub(20) as usize / CELL_WIDTH);
                 add(
                     ChromeRect::new(
                         4,
@@ -562,7 +656,7 @@ impl ChromeFrame {
                     entry.action,
                     &label,
                     entry.enabled,
-                    false,
+                    entry.selected,
                 );
             }
         }
@@ -617,6 +711,17 @@ mod tests {
     use super::*;
     use crate::BrowserApp;
 
+    fn test_profile() -> ProfileChrome<'static> {
+        ProfileChrome {
+            active: ProfileStorageId::from_raw(1).unwrap(),
+            name: "Default",
+            preference: ColorSchemePreference::System,
+            entries: &[],
+            revision: 1,
+            unavailable: false,
+        }
+    }
+
     #[test]
     fn layout_keeps_web_pixels_outside_chrome_at_supported_scales() {
         for scale in [1.0, 1.5, 2.0, 3.0] {
@@ -658,7 +763,13 @@ mod tests {
             kind: LibraryKind::History,
             page: 0,
         };
-        let library = LibraryChrome::new(window, Some(selection), (&history, 7), (&bookmarks, 9));
+        let library = LibraryChrome::new(
+            window,
+            Some(selection),
+            (&history, 7),
+            (&bookmarks, 9),
+            test_profile(),
+        );
         assert_eq!(library.entries.len(), LIBRARY_ROWS);
         assert!(library.can_next);
         assert!(!library.can_previous);
@@ -685,7 +796,13 @@ mod tests {
             page: 1,
             ..selection
         };
-        let library = LibraryChrome::new(window, Some(selection), (&history, 7), (&bookmarks, 9));
+        let library = LibraryChrome::new(
+            window,
+            Some(selection),
+            (&history, 7),
+            (&bookmarks, 9),
+            test_profile(),
+        );
         assert_eq!(library.resolve(first), None);
         assert_eq!(library.entries.len(), 2);
         assert!(library.can_previous);
@@ -696,7 +813,13 @@ mod tests {
             page: 0,
             ..selection
         };
-        let library = LibraryChrome::new(window, Some(selection), (&history, 8), (&bookmarks, 9));
+        let library = LibraryChrome::new(
+            window,
+            Some(selection),
+            (&history, 8),
+            (&bookmarks, 9),
+            test_profile(),
+        );
         assert!(!library.entries[0].enabled);
         assert_eq!(library.resolve(library.entries[0].action), None);
         assert_eq!(library.resolve(first), None);
@@ -711,6 +834,74 @@ mod tests {
             .unwrap()
             .with_library(true);
         assert!(!short.library_open);
+    }
+
+    #[test]
+    fn profile_rows_are_bound_to_the_exact_catalog_revision_and_page() {
+        let app = BrowserApp::bootstrap().unwrap();
+        let window = app.windows().next().unwrap();
+        let history = BrowsingHistorySnapshot::default();
+        let bookmarks = BookmarksSnapshot::default();
+        let root = std::env::temp_dir().join(format!(
+            "zorya-chrome-profile-picker-{}",
+            std::process::id()
+        ));
+        assert!(!root.exists());
+        let entries = (0..5)
+            .map(|index| {
+                crate::ProfileCatalogCreateIntent::new(&root, format!("Profile {index}"))
+                    .unwrap()
+                    .execute()
+                    .unwrap()
+            })
+            .collect::<Vec<_>>();
+        let active = entries[0].storage_id().unwrap();
+        let make_profile = |revision| ProfileChrome {
+            active,
+            name: "Profile 0",
+            preference: ColorSchemePreference::System,
+            entries: &entries,
+            revision,
+            unavailable: false,
+        };
+        let selection = LibrarySelection {
+            kind: LibraryKind::Profiles,
+            page: 0,
+        };
+        let library = LibraryChrome::new(
+            window,
+            Some(selection),
+            (&history, 0),
+            (&bookmarks, 0),
+            make_profile(1),
+        );
+        assert_eq!(library.entries.len(), 3);
+        assert!(library.entries[0].selected);
+        assert!(!library.allows_profile_selection(library.entries[0].action));
+        let action = library.entries[1].action;
+        assert!(library.allows_profile_selection(action));
+        assert_eq!(library.resolve(action), None);
+        let refreshed = LibraryChrome::new(
+            window,
+            Some(selection),
+            (&history, 0),
+            (&bookmarks, 0),
+            make_profile(2),
+        );
+        assert!(!refreshed.allows_profile_selection(action));
+        let next = LibraryChrome::new(
+            window,
+            Some(LibrarySelection {
+                page: 1,
+                ..selection
+            }),
+            (&history, 0),
+            (&bookmarks, 0),
+            make_profile(1),
+        );
+        assert_eq!(next.entries.len(), 2);
+        assert!(!next.allows_profile_selection(action));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

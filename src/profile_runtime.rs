@@ -9,10 +9,12 @@ use crate::profile::{
 };
 use crate::profile_catalog::{
     ProfileIdentityError, ProfileStorageId, load_or_create_profile_storage_id,
+    load_profile_storage_id,
 };
 use crate::profile_lock::{ProfileLock, ProfileLockError};
 use crate::profile_metadata::{
     ProfileDisplayName, ProfileMetadata, ProfileMetadataError, load_or_create_profile_metadata,
+    load_profile_metadata,
 };
 use crate::session_restore::{
     SessionRestoreError, SessionRestoreRecovery, SessionRestoreSnapshot, SessionRestoreStore,
@@ -69,11 +71,16 @@ impl ProfileSelectionId {
 pub struct ProfileSelectionIntent {
     id: ProfileSelectionId,
     root: PathBuf,
+    expected_storage_id: Option<ProfileStorageId>,
 }
 
 impl ProfileSelectionIntent {
     pub const fn id(&self) -> ProfileSelectionId {
         self.id
+    }
+
+    pub const fn expected_storage_id(&self) -> Option<ProfileStorageId> {
+        self.expected_storage_id
     }
 
     pub fn root(&self) -> &Path {
@@ -276,17 +283,43 @@ pub struct PreparedProfile {
 
 impl PreparedProfile {
     pub fn load(intent: &ProfileSelectionIntent) -> Result<Self, ProfilePreparationError> {
-        let lock =
-            ProfileLock::acquire(intent.root.clone()).map_err(ProfilePreparationError::Lock)?;
+        let lock = if intent.expected_storage_id.is_some() {
+            ProfileLock::acquire_existing(intent.root.clone())
+        } else {
+            ProfileLock::acquire(intent.root.clone())
+        }
+        .map_err(ProfilePreparationError::Lock)?;
         let prepared = (|| {
-            let storage_id = load_or_create_profile_storage_id(&lock)
-                .map_err(ProfilePreparationError::Identity)?;
-            let metadata = load_or_create_profile_metadata(
-                &lock,
-                storage_id,
-                bootstrap_profile_display_name(&intent.root),
-            )
-            .map_err(ProfilePreparationError::Metadata)?;
+            let storage_id = if let Some(expected) = intent.expected_storage_id {
+                lock.verify().map_err(ProfilePreparationError::Lock)?;
+                let actual = load_profile_storage_id(lock.root())
+                    .map_err(ProfilePreparationError::Identity)?;
+                if actual != Some(expected) {
+                    return Err(ProfilePreparationError::StorageIdentityMismatch {
+                        expected,
+                        actual,
+                    });
+                }
+                expected
+            } else {
+                load_or_create_profile_storage_id(&lock)
+                    .map_err(ProfilePreparationError::Identity)?
+            };
+            let metadata = if intent.expected_storage_id.is_some() {
+                lock.verify().map_err(ProfilePreparationError::Lock)?;
+                load_profile_metadata(lock.root(), storage_id)
+                    .map_err(ProfilePreparationError::Metadata)?
+                    .ok_or(ProfilePreparationError::Metadata(
+                        ProfileMetadataError::Missing,
+                    ))?
+            } else {
+                load_or_create_profile_metadata(
+                    &lock,
+                    storage_id,
+                    bootstrap_profile_display_name(&intent.root),
+                )
+                .map_err(ProfilePreparationError::Metadata)?
+            };
             let store = ProfileStore::open(intent.root.clone())
                 .map_err(ProfilePreparationError::Storage)?;
             let load = store
@@ -433,6 +466,10 @@ impl PreparedProfile {
 pub enum ProfilePreparationError {
     Lock(ProfileLockError),
     Identity(ProfileIdentityError),
+    StorageIdentityMismatch {
+        expected: ProfileStorageId,
+        actual: Option<ProfileStorageId>,
+    },
     Metadata(ProfileMetadataError),
     Storage(ProfileStorageError),
     Settings(ProfileSettingsError),
@@ -450,6 +487,10 @@ impl fmt::Display for ProfilePreparationError {
         match self {
             Self::Lock(error) => error.fmt(formatter),
             Self::Identity(error) => error.fmt(formatter),
+            Self::StorageIdentityMismatch { expected, actual } => write!(
+                formatter,
+                "selected profile identity {expected} no longer matches {actual:?}"
+            ),
             Self::Metadata(error) => error.fmt(formatter),
             Self::Storage(error) => error.fmt(formatter),
             Self::Settings(error) => error.fmt(formatter),
@@ -472,6 +513,7 @@ impl std::error::Error for ProfilePreparationError {
         match self {
             Self::Lock(error) => Some(error),
             Self::Identity(error) => Some(error),
+            Self::StorageIdentityMismatch { .. } => None,
             Self::Metadata(error) => Some(error),
             Self::Storage(error) => Some(error),
             Self::Settings(error) => Some(error),
@@ -1074,6 +1116,22 @@ impl ProfileRuntime {
         &mut self,
         root: impl Into<PathBuf>,
     ) -> Result<ProfileSelectionStart, ProfileRuntimeError> {
+        self.begin_selection_with_identity(root.into(), None)
+    }
+
+    pub fn begin_selection_for_storage(
+        &mut self,
+        root: impl Into<PathBuf>,
+        storage_id: ProfileStorageId,
+    ) -> Result<ProfileSelectionStart, ProfileRuntimeError> {
+        self.begin_selection_with_identity(root.into(), Some(storage_id))
+    }
+
+    fn begin_selection_with_identity(
+        &mut self,
+        root: PathBuf,
+        expected_storage_id: Option<ProfileStorageId>,
+    ) -> Result<ProfileSelectionStart, ProfileRuntimeError> {
         let id = ProfileSelectionId(self.next_selection_id);
         self.next_selection_id = self
             .next_selection_id
@@ -1081,7 +1139,8 @@ impl ProfileRuntime {
             .ok_or(ProfileRuntimeError::ProfileSelectionIdExhausted)?;
         let intent = ProfileSelectionIntent {
             id,
-            root: root.into(),
+            root,
+            expected_storage_id,
         };
         let superseded = self.pending.replace(intent.clone());
         Ok(ProfileSelectionStart { intent, superseded })
@@ -1118,11 +1177,12 @@ impl ProfileRuntime {
                 prepared: Box::new(prepared),
             });
         }
-        if self
-            .pending
-            .as_ref()
-            .is_some_and(|intent| intent.root != prepared.root)
-        {
+        if self.pending.as_ref().is_some_and(|intent| {
+            intent.root != prepared.root
+                || intent
+                    .expected_storage_id
+                    .is_some_and(|expected| expected != prepared.storage_id)
+        }) {
             let selection = prepared.selection;
             return Err(ProfileSelectionCommitError {
                 error: ProfileRuntimeError::SelectionTargetMismatch { selection },
@@ -1727,6 +1787,139 @@ mod tests {
         let active = runtime.active_profile().unwrap();
         assert_eq!(active.storage_id(), storage_id);
         assert_eq!(active.metadata(), &metadata);
+    }
+
+    #[test]
+    fn catalog_selection_rejects_replaced_or_missing_identity_without_bootstrap() {
+        let active_root = TempRoot::new();
+        let other_root = TempRoot::new();
+        let missing_root = TempRoot::new();
+        let mut runtime = ProfileRuntime::new();
+        let active_id = load_profile(&mut runtime, active_root.path());
+        let expected = runtime.active_profile().unwrap().storage_id();
+
+        let initial = runtime
+            .begin_selection(other_root.path())
+            .unwrap()
+            .into_intent();
+        let other = prepared(&initial);
+        let actual = other.storage_id();
+        other.into_profile_lock().release().unwrap();
+        runtime.cancel_selection(initial.id()).unwrap();
+
+        let stale = runtime
+            .begin_selection_for_storage(other_root.path(), expected)
+            .unwrap()
+            .into_intent();
+        assert_eq!(
+            PreparedProfile::load(&stale).unwrap_err(),
+            ProfilePreparationError::StorageIdentityMismatch {
+                expected,
+                actual: Some(actual),
+            }
+        );
+        runtime.cancel_selection(stale.id()).unwrap();
+        assert_eq!(runtime.active_profile().unwrap().id(), active_id);
+        ProfileLock::acquire(other_root.path())
+            .unwrap()
+            .release()
+            .unwrap();
+
+        let missing = runtime
+            .begin_selection_for_storage(missing_root.path(), actual)
+            .unwrap()
+            .into_intent();
+        assert!(PreparedProfile::load(&missing).is_err());
+        assert!(!missing_root.path().exists());
+        runtime.cancel_selection(missing.id()).unwrap();
+
+        let exact = runtime
+            .begin_selection_for_storage(other_root.path(), actual)
+            .unwrap()
+            .into_intent();
+        let committed = runtime.commit_selection(prepared(&exact)).unwrap();
+        assert_eq!(runtime.active_profile().unwrap().storage_id(), actual);
+        committed
+            .into_replaced_profile()
+            .unwrap()
+            .into_profile_lock()
+            .release()
+            .unwrap();
+    }
+
+    #[test]
+    fn catalog_selection_rejects_missing_metadata_without_bootstrap() {
+        let active_root = TempRoot::new();
+        let other_root = TempRoot::new();
+        let mut runtime = ProfileRuntime::new();
+        let active_id = load_profile(&mut runtime, active_root.path());
+        let initial = runtime
+            .begin_selection(other_root.path())
+            .unwrap()
+            .into_intent();
+        let other = prepared(&initial);
+        let storage_id = other.storage_id();
+        other.into_profile_lock().release().unwrap();
+        runtime.cancel_selection(initial.id()).unwrap();
+
+        let metadata_root = other_root
+            .path()
+            .join(crate::profile_metadata::PROFILE_METADATA_DIRECTORY_NAME);
+        fs::remove_dir_all(&metadata_root).unwrap();
+        let exact = runtime
+            .begin_selection_for_storage(other_root.path(), storage_id)
+            .unwrap()
+            .into_intent();
+        assert_eq!(
+            PreparedProfile::load(&exact).unwrap_err(),
+            ProfilePreparationError::Metadata(ProfileMetadataError::Missing)
+        );
+        assert!(!metadata_root.exists());
+        runtime.cancel_selection(exact.id()).unwrap();
+        assert_eq!(runtime.active_profile().unwrap().id(), active_id);
+        ProfileLock::acquire(other_root.path())
+            .unwrap()
+            .release()
+            .unwrap();
+    }
+
+    #[test]
+    fn catalog_selection_rejects_invalid_settings_without_replacing_active() {
+        let active_root = TempRoot::new();
+        let other_root = TempRoot::new();
+        let mut runtime = ProfileRuntime::new();
+        let active_id = load_profile(&mut runtime, active_root.path());
+        let initial = runtime
+            .begin_selection(other_root.path())
+            .unwrap()
+            .into_intent();
+        let other = prepared(&initial);
+        let storage_id = other.storage_id();
+        let lock = other.into_profile_lock();
+        let store = ProfileStore::open(other_root.path()).unwrap();
+        let mut raw = store.load_settings().unwrap().into_snapshot();
+        raw.set(COLOR_SCHEME_KEY, "sepia").unwrap();
+        store.save_settings(&lock, &raw).unwrap();
+        lock.release().unwrap();
+        runtime.cancel_selection(initial.id()).unwrap();
+
+        let exact = runtime
+            .begin_selection_for_storage(other_root.path(), storage_id)
+            .unwrap()
+            .into_intent();
+        assert_eq!(
+            PreparedProfile::load(&exact).unwrap_err(),
+            ProfilePreparationError::Settings(ProfileSettingsError::InvalidValue {
+                key: COLOR_SCHEME_KEY,
+                value: "sepia".to_owned(),
+            })
+        );
+        runtime.cancel_selection(exact.id()).unwrap();
+        assert_eq!(runtime.active_profile().unwrap().id(), active_id);
+        ProfileLock::acquire(other_root.path())
+            .unwrap()
+            .release()
+            .unwrap();
     }
 
     #[test]

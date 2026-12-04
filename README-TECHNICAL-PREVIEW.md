@@ -52,6 +52,8 @@ In the next candidate, click the address field or press Ctrl+L, enter an absolut
 
 Use History (Ctrl+H) or Bookmarks (Ctrl+Shift+B) to browse the active profile's entries three at a time; the arrow buttons change pages. Click an enabled HTTP(S) entry to navigate in the current tab. Save/Remove toggles a presented committed HTTP(S) page; Escape closes the list. Other schemes remain unavailable through this list. These controls are next-candidate functionality, not features of the published 0.1.0 package.
 
+The following candidate adds a Profiles picker and a Theme control. Profiles opens a bounded list of existing complete profiles; select an enabled entry to switch, with the old profile flushed before replacement. Theme cycles System/Light/Dark for the active profile's native window preference; it does not change Web rendering or recolor the custom chrome. Creating, renaming and deleting profiles remain unavailable in this UI.
+
 To verify the packaged version without opening a window:
 
     zorya.exe --version
