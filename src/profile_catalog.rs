@@ -769,8 +769,8 @@ fn create_profile(
 fn rename_profile(
     intent: &ProfileCatalogRenameIntent,
 ) -> Result<ProfileMetadata, ProfileCatalogRenameError> {
-    let lock =
-        ProfileLock::acquire(intent.root.clone()).map_err(ProfileCatalogRenameError::Lock)?;
+    let lock = ProfileLock::acquire_existing(intent.root.clone())
+        .map_err(ProfileCatalogRenameError::Lock)?;
     let operation = save_profile_metadata(
         &lock,
         intent.storage_id,
@@ -1250,6 +1250,24 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].root(), profile_root);
         assert_eq!(entries[0].display_name(), Some("Work"));
+    }
+
+    #[test]
+    fn rename_does_not_recreate_missing_root() {
+        let root = TestRoot::new("rename-missing-root");
+        let missing = root.path().join("Missing");
+        let intent = ProfileCatalogRenameIntent::new(
+            &missing,
+            ProfileStorageId::from_raw(1).unwrap(),
+            1,
+            "Work",
+        )
+        .unwrap();
+        assert!(matches!(
+            intent.execute(),
+            Err(ProfileCatalogRenameError::Lock(_))
+        ));
+        assert!(!missing.exists());
     }
 
     #[test]

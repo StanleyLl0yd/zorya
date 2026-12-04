@@ -26,7 +26,7 @@ This package is an experimental Windows build of Zorya, a desktop browser powere
 - Vertical wheel scrolling of committed HTTP(S) documents is available in the next candidate through Rarog's root-scroll API. Nested scrolling, horizontal scrolling and Web-content keyboard, pointer and IME events remain unavailable.
 - Page-title observation is not wired yet, so current committed-page bookmarks use an empty title.
 - Full GPU device-loss recovery is not available yet pending a stable Rarog recovery contract.
-- Profile/settings/history/bookmark/session persistence exists. The candidate includes paged native History and Bookmarks access and a committed-page Save/Remove control; broader management UI and profile create/rename/delete UX are not complete.
+- Profile/settings/history/bookmark/session persistence exists. The candidate includes paged native History and Bookmarks access and a committed-page Save/Remove control; broader management UI, active-profile rename and deletion remain incomplete.
 - Downloads, installer and updater are not implemented yet.
 - The executable is not code-signed, so Windows may show a reputation or SmartScreen warning.
 
@@ -52,7 +52,7 @@ In the next candidate, click the address field or press Ctrl+L, enter an absolut
 
 Use History (Ctrl+H) or Bookmarks (Ctrl+Shift+B) to browse the active profile's entries three at a time; the arrow buttons change pages. Click an enabled HTTP(S) entry to navigate in the current tab. Save/Remove toggles a presented committed HTTP(S) page; Escape closes the list. Other schemes remain unavailable through this list. These controls are next-candidate functionality, not features of the published 0.1.0 package.
 
-The following candidate adds a Profiles picker and a Theme control. Profiles opens a bounded list of existing complete profiles; select an enabled entry to switch, with the old profile flushed before replacement. Theme cycles System/Light/Dark for the active profile's native window preference; it does not change Web rendering or recolor the custom chrome. Creating, renaming and deleting profiles remain unavailable in this UI.
+The following candidate adds a Profiles picker and a Theme control. Profiles opens a bounded list of existing complete profiles; select an enabled entry to switch, with the old profile flushed before replacement. Theme cycles System/Light/Dark for the active profile's native window preference; it does not change Web rendering or recolor the custom chrome. The profile-management candidate adds New profile and Rename for inactive profiles. Enter an ASCII name (up to 64 bytes, without leading/trailing whitespace), use Ctrl+A to select all, Backspace to delete, Enter or Create/Save to submit, and Escape or Cancel to discard. The picker refreshes after a successful operation without switching the active profile. Rename of the active profile and deletion remain unavailable.
 
 To verify the packaged version without opening a window:
 
