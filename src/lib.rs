@@ -147,6 +147,79 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     platform::run(platform::RunMode::Interactive)
 }
 
+/// Opens an explicitly requested HTTP(S) document in the active startup tab.
+pub fn run_open(location: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let location = validate_startup_location(location)?;
+    platform::run_with_location(platform::RunMode::Interactive, Some(location))
+}
+
+fn validate_startup_location(location: &str) -> std::io::Result<String> {
+    let invalid = || {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "startup URL must be bounded, absolute HTTP(S), without user credentials or control characters",
+        )
+    };
+    let max = MAX_SESSION_LOCATION_BYTES.min(MAX_HISTORY_LOCATION_BYTES);
+    if location.len() > max || location.chars().any(char::is_control) {
+        return Err(invalid());
+    }
+    let url = rarog_url::WebUrl::parse(location).map_err(|_| invalid())?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.as_str().len() > max
+    {
+        return Err(invalid());
+    }
+    Ok(url.as_str().to_owned())
+}
+
+#[cfg(test)]
+mod startup_location_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_canonical_http_and_https() {
+        assert_eq!(
+            validate_startup_location("HTTP://Example.COM:80/a/../b").unwrap(),
+            "http://example.com/b"
+        );
+        assert_eq!(
+            validate_startup_location("https://example.test/").unwrap(),
+            "https://example.test/"
+        );
+    }
+
+    #[test]
+    fn rejects_unsupported_malformed_and_credentialed_input() {
+        for input in [
+            "",
+            "example.test",
+            "file:///C:/Windows",
+            "data:text/html,hi",
+            "javascript:alert(1)",
+            "blob:https://example.test/id",
+            "https://user:secret@example.test/",
+            "https://example.test/\n",
+            "https://[invalid]",
+        ] {
+            assert!(validate_startup_location(input).is_err());
+        }
+    }
+
+    #[test]
+    fn rejects_raw_and_canonical_locations_exceeding_persistence_bounds() {
+        let max = MAX_SESSION_LOCATION_BYTES.min(MAX_HISTORY_LOCATION_BYTES);
+        let raw = format!("https://example.test/{}", "a".repeat(max));
+        assert!(validate_startup_location(&raw).is_err());
+        let expanding = format!("https://example.test/{}", "é".repeat(max / 4));
+        assert!(expanding.len() < max);
+        assert!(validate_startup_location(&expanding).is_err());
+    }
+}
+
 #[doc(hidden)]
 pub fn run_native_smoke() -> Result<(), Box<dyn std::error::Error>> {
     platform::run(platform::RunMode::ExitAfterFirstPresentation)
