@@ -33,12 +33,20 @@ may proceed concurrently. Historical v0.1.0 stays immutable. No claim of Alpha r
   [RC](https://github.com/StanleyLl0yd/zorya/actions/runs/47323347267/job/145008138731):
   exact source, expected dependency/evidence counts 235/450 unchanged but inventory digest differs.
   Do not simply copy the observed digest; review the full license evidence first.
-  CI 47323347411, CodeQL 47323347214, Dependency Review 47323347295.
+  Original HEAD Windows/Linux/MSRV/CodeQL/Dependency Review passed. Latest head
+  `3b15892e24afe78d71a2ed413e126cd7b42251bd` adds complete canonical TSV evidence retention
+  to existing RC preflight without weakening the assertion. New CI 47324677911, Security
+  47324677916, RC 47324677919, CodeQL 47324677942, Dependency Review 47324677974; pending
+  at checkpoint. Obtain and review the retained inventory before any baseline change.
 - Active branch `product/preview-startup-navigation`: this checkpoint's commit implements
   `zorya.exe --open <URL>` with portable URL/CLI rejection tests and the existing Windows
   HTTP smoke exercising the same startup dispatch path; adds strategy and release roadmap.
   The branch does not change manifests, lockfile, Rarog or workflows.
-  All exact-head results for this branch must be read from its PR; pending at preparation.
+  Draft #206. Original head `9dde40fbde36e6de78956b201996116d0832722a` compiled on Linux
+  and passed MSRV; Clippy failed on items_after_test_module. Moved the test module to the end
+  of lib.rs without changing behavior. Original CI 47324332362, RC 47324332715,
+  Security 47324332420, CodeQL 47324332466, Dependency Review 47324332365. Read the new
+  exact-head runs from the PR, not the superseded revision. No successful native smoke claimed.
 - No local Cargo, Windows machine, or network-accessible local Git checkout. GitHub connector
   and Actions are available. No local or physical Windows validation claimed.
 

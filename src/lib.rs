@@ -176,50 +176,6 @@ fn validate_startup_location(location: &str) -> std::io::Result<String> {
     Ok(url.as_str().to_owned())
 }
 
-#[cfg(test)]
-mod startup_location_tests {
-    use super::*;
-
-    #[test]
-    fn accepts_canonical_http_and_https() {
-        assert_eq!(
-            validate_startup_location("HTTP://Example.COM:80/a/../b").unwrap(),
-            "http://example.com/b"
-        );
-        assert_eq!(
-            validate_startup_location("https://example.test/").unwrap(),
-            "https://example.test/"
-        );
-    }
-
-    #[test]
-    fn rejects_unsupported_malformed_and_credentialed_input() {
-        for input in [
-            "",
-            "example.test",
-            "file:///C:/Windows",
-            "data:text/html,hi",
-            "javascript:alert(1)",
-            "blob:https://example.test/id",
-            "https://user:secret@example.test/",
-            "https://example.test/\n",
-            "https://[invalid]",
-        ] {
-            assert!(validate_startup_location(input).is_err());
-        }
-    }
-
-    #[test]
-    fn rejects_raw_and_canonical_locations_exceeding_persistence_bounds() {
-        let max = MAX_SESSION_LOCATION_BYTES.min(MAX_HISTORY_LOCATION_BYTES);
-        let raw = format!("https://example.test/{}", "a".repeat(max));
-        assert!(validate_startup_location(&raw).is_err());
-        let expanding = format!("https://example.test/{}", "é".repeat(max / 4));
-        assert!(expanding.len() < max);
-        assert!(validate_startup_location(&expanding).is_err());
-    }
-}
-
 #[doc(hidden)]
 pub fn run_native_smoke() -> Result<(), Box<dyn std::error::Error>> {
     platform::run(platform::RunMode::ExitAfterFirstPresentation)
@@ -273,4 +229,48 @@ pub fn run_native_bookmark_toggle_add_smoke() -> Result<(), Box<dyn std::error::
 #[doc(hidden)]
 pub fn run_native_bookmark_toggle_remove_smoke() -> Result<(), Box<dyn std::error::Error>> {
     platform::run(platform::RunMode::ExitAfterBookmarkToggleRemove)
+}
+
+#[cfg(test)]
+mod startup_location_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_canonical_http_and_https() {
+        assert_eq!(
+            validate_startup_location("HTTP://Example.COM:80/a/../b").unwrap(),
+            "http://example.com/b"
+        );
+        assert_eq!(
+            validate_startup_location("https://example.test/").unwrap(),
+            "https://example.test/"
+        );
+    }
+
+    #[test]
+    fn rejects_unsupported_malformed_and_credentialed_input() {
+        for input in [
+            "",
+            "example.test",
+            "file:///C:/Windows",
+            "data:text/html,hi",
+            "javascript:alert(1)",
+            "blob:https://example.test/id",
+            "https://user:secret@example.test/",
+            "https://example.test/\n",
+            "https://[invalid]",
+        ] {
+            assert!(validate_startup_location(input).is_err());
+        }
+    }
+
+    #[test]
+    fn rejects_raw_and_canonical_locations_exceeding_persistence_bounds() {
+        let max = MAX_SESSION_LOCATION_BYTES.min(MAX_HISTORY_LOCATION_BYTES);
+        let raw = format!("https://example.test/{}", "a".repeat(max));
+        assert!(validate_startup_location(&raw).is_err());
+        let expanding = format!("https://example.test/{}", "é".repeat(max / 4));
+        assert!(expanding.len() < max);
+        assert!(validate_startup_location(&expanding).is_err());
+    }
 }
