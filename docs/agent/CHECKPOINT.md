@@ -5,14 +5,17 @@ Next usable Technical Preview. Z4 remains open; unrelated safe product work may 
 Published v0.1.0 remains immutable. No Alpha or general Web compatibility claim.
 
 ## Integrated baseline
-- Protected signed main: `9153bb12ec73bd3698ec03516e773932fba6579c`, tree
-  `6933b3c5c7d1868ea0e24dc633897f01a0a30426`. Ruleset 22467045 ACTIVE, no bypass.
-- [#206](https://github.com/StanleyLl0yd/zorya/pull/206) MERGED via protected squash;
-  exact HEAD `fe30c705c9ce354168ba0d0f61d883b8b9a5d7f9` 12/12 checks PASS,
-  main tree identical to reviewed head. CI 47328961753, Security 47328961741,
-  RC 47328961744, CodeQL 47328961813, Dependency Review 47328961769.
-- Main independent push runs: CI 47329895792 PASS, Security 47329895809 PASS,
-  RC 47329895795 PASS, CodeQL 47329895801 PASS. All four exact-main workflows PASS.
+- Protected signed main: `94530cdebe79534809fb7c20b4e0cc8ee49b3b1e`, tree
+  `587f1522c61b1c471863c59cc42557abc0e4e86c`. Ruleset 22467045 ACTIVE, no bypass.
+- [#207](https://github.com/StanleyLl0yd/zorya/pull/207) MERGED via protected squash;
+  exact HEAD `22aa929f770bcdfed9bc0a3b9b9baae166a16695`, 12/12 checks PASS,
+  RC 47337099490 26/26 steps PASS; CI 47337099254, Security 47337099242,
+  CodeQL 47337099310, Dependency Review 47337099284 PASS.
+  Main tree identical to reviewed head; branch retired.
+- Exact-main push runs: CI 47338128604, RC 47338128438, Security 47338128483,
+  CodeQL 47338128477 pending at branch creation. Verify exact outcomes.
+- #206 integrated secure Rarog pins and startup HTTP(S) navigation; previous signed
+  main `9153bb12ec73bd3698ec03516e773932fba6579c` independently verified 4/4.
 - Rarog #356 merged signed `55da9d3478cb260614e8788573d4fb4e60b9f592`;
   exact upstream main CI 47326451178, Security 47326451208, RustSec 47326451230,
   CodeQL 47326451157, Repository Full Audit 47326451108 all PASS.
@@ -36,27 +39,24 @@ bookmark toggle, profile cycle, color scheme. Integrated `zorya.exe --open <URL>
 uses the active restored tab and bounded canonical HTTP(S) validation; portable tests and
 hosted Windows HTTP startup smoke passed. Physical Windows tests not performed.
 
-Active next topic branch: `product/preview-native-chrome`, based on signed main above.
-Native chrome candidate [draft #207](https://github.com/StanleyLl0yd/zorya/pull/207): browser-owned two-region composition on the existing
-WGPU 26 DX12 device, system font glyph rasterization using already locked font-kit and
-pathfinder_geometry packages. BrowserApp owns tab and address state; frame snapshots are
-bound to exact profile, tab and presentation generation. Visible controls, bounded ASCII
-address editing and HTTP(S) submission use the existing navigation and presentation
-handoff. The Web staging texture is rendered only inside its separate viewport; the
-status row uses the current Rarog Host-minted canonical Origin rather than the address edit.
-Only three direct Windows dependency edges were added, no package version changed.
-First candidate `106f6639506d8cca90416e20048302610dc02b9b`: Windows RC 47336159820 PASS
-(locked resolution, unchanged license inventory, release/packaged native address smoke).
-CI 47336160284 failed rustfmt; MSRV 1.85 passed. Security 47336159506, CodeQL 47336159851,
-Dependency Review 47336159642 are recorded in the PR. Applied all 48 exact rustfmt hunks,
-resumed redraw after cancel acknowledgement and clear cached chrome on view switch.
-Verify corrected exact HEAD, including full CI and RC. Current SHA/run IDs are in #207. Native address smoke is wired into developer CI, Windows RC and release
-verification, with isolated profile state. A bounded command-dispatch acknowledgement
-prevents chrome redraw from racing an occupied navigation command slot. 
-Next: finish verification and fix findings; explicitly test click/keyboard and actual
-real-machine rendering. Restored unmaterialized tabs remain unavailable, no clipboard,
-IME, Web input or accessibility claim. Preserve MSRV 1.85, unsafe_code = "forbid",
-all mandatory gates and branding. Do not restart completed dependency integration.
+#207 adds native address entry, tab strip, clickable navigation, distinct Web viewport
+and actual committed Rarog Origin status. Profile/tab/generation-bound chrome snapshots,
+bounded deferred actions and navigation dispatch acknowledgement are integrated.
+Three direct edges to already locked Windows packages; unchanged license inventory.
+Hosted debug/release/packaged address smoke passed. Physical Windows tests pending.
+
+## Active next slice
+Branch `product/preview-root-scroll` from signed main above. Public pinned Rarog
+`View::scroll_root_by` supports vertical root scrolling without DOM input dispatch.
+Candidate binds bounded coalesced wheel movement to exact presented profile, tab,
+generation, viewport and Host-minted committed-document authority; revalidates live
+document on worker; rejects stale/nonfinite/oversized input; clears pending movement
+on transitions. Native address smoke exercises Web scrolling on tall HTTP fixture.
+Portable regression checks actual translation and same-URL replacement/pending/closed
+document rejection. Verify full exact-head CI and RC before protected squash.
+No DOM events, links/forms, nested scrolling, horizontal wheel, IME or Clipboard claim.
+No unmaterialized restored-tab activation or accessibility claim.
+#16/#18 closed historical records do not establish input/title support in current pin.
 
 #149 (reqwest) and #204 (actions) remain separate pending reconciliation. #203 Clipboard
 design unmerged; #202 and Rarog #352 open. Clipboard stays deny-only. No upstream
@@ -65,6 +65,3 @@ Complete mandatory release audit, exact-main CI/security/RC/provenance, version/
 and real browser scenario evidence before publishing. Container has git but no Cargo,
 rustc or Windows runtime; use the existing GitHub Actions for verification.
 
-## 2026-12-04 — native chrome integrated; root-scroll candidate
-- Protected signed main `94530cdebe79534809fb7c20b4e0cc8ee49b3b1e`, tree `587f1522c61b1c471863c59cc42557abc0e4e86c`. #207 MERGED, branch retired; exact head 12/12 checks PASS, RC 26/26 steps PASS. Exact-main CI 47338128604, RC 47338128438, Security 47338128483, CodeQL 47338128477 pending at branch creation. Rarog pin unchanged.
-- Active branch `product/preview-root-scroll`: vertical wheel root scroll through public Rarog View::scroll_root_by, bounded one-slot coalescing, presented document authority and geometry checks, exact live revalidation, portable stale-document regression and extended native address smoke. No DOM events, links/forms, nested scrolling, horizontal wheel, Clipboard, IME or physical Windows support claimed. Verify full exact-head matrix, then integrate only if green. No Rarog changes.
