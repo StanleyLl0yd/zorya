@@ -805,6 +805,7 @@ struct NativeShell {
     initial_navigation: Option<NavigationId>,
     restored_reload_pending: bool,
     session_restore_smoke_targets: Option<(TabId, TabId, TabId)>,
+    session_restore_shortcut_smoke_requested: bool,
     pending_navigation_cancel: Option<WorkerNavigationTarget>,
     pending_navigation_dispatch: Option<WorkerNavigationTarget>,
     startup_location: Option<String>,
@@ -905,6 +906,7 @@ impl NativeShell {
             initial_navigation: Some(initial_navigation),
             restored_reload_pending: false,
             session_restore_smoke_targets: None,
+            session_restore_shortcut_smoke_requested: false,
             pending_navigation_cancel: None,
             pending_navigation_dispatch: None,
             startup_location,
@@ -1358,6 +1360,17 @@ impl NativeShell {
             {
                 return Err("restored-tab smoke lost the exact presentation".into());
             }
+            if self.session_restore_shortcut_smoke_requested {
+                if self.tab != fallback
+                    || window.tab(first).is_some()
+                    || self.materialized_tabs.contains(&first)
+                    || !self.materialized_tabs.contains(&fallback)
+                {
+                    return Err("numbered tab shortcut did not present the exact target".into());
+                }
+                self.shutdown(event_loop);
+                return Ok(());
+            }
             if self.tab == first {
                 if !self.materialized_tabs.contains(&first)
                     || self.materialized_tabs.contains(&fallback)
@@ -1381,8 +1394,16 @@ impl NativeShell {
             {
                 return Err("restored-tab smoke did not cycle back to the original tab".into());
             }
-            self.shutdown(event_loop);
-            return Ok(());
+            if window.tabs().len() != 2 {
+                return Err("numbered tab shortcut smoke expected two remaining tabs".into());
+            }
+            let key = if window.tabs().first().is_some_and(|tab| tab.id() == fallback) {
+                "1"
+            } else {
+                "9"
+            };
+            self.session_restore_shortcut_smoke_requested = true;
+            return self.select_numbered_tab(event_loop, key);
         }
         let profile = self.active_profile_id()?;
         let persisted_markers = self
@@ -4770,6 +4791,21 @@ impl NativeShell {
         Ok(())
     }
 
+    fn select_numbered_tab(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        key: &str,
+    ) -> Result<(), String> {
+        let target = self
+            .browser
+            .window(self.browser_window)
+            .and_then(|window| window.tab_for_number_shortcut(key));
+        match target {
+            Some(tab) => self.queue_chrome_action(event_loop, ChromeAction::SelectTab(tab)),
+            None => Ok(()),
+        }
+    }
+
     fn handle_keyboard_input(
         &mut self,
         event_loop: &ActiveEventLoop,
@@ -4912,6 +4948,12 @@ impl NativeShell {
         }
 
         match event.logical_key {
+            Key::Named(NamedKey::PageUp) if !shift => {
+                self.queue_chrome_action(event_loop, ChromeAction::PreviousTab)
+            }
+            Key::Named(NamedKey::PageDown) if !shift => {
+                self.queue_chrome_action(event_loop, ChromeAction::NextTab)
+            }
             Key::Character(character)
                 if !self.modifiers.shift_key() && character.as_str().eq_ignore_ascii_case("t") =>
             {
@@ -4973,6 +5015,9 @@ impl NativeShell {
                     ChromeAction::NextTab
                 };
                 self.queue_chrome_action(event_loop, action)
+            }
+            Key::Character(character) if !shift => {
+                self.select_numbered_tab(event_loop, character.as_str())
             }
             _ => Ok(()),
         }
