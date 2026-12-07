@@ -1,7 +1,7 @@
 use crate::{
     BookmarkId, BookmarksSnapshot, BrowserWindow, BrowsingHistorySnapshot, BrowsingHistoryVisitId,
     ColorSchemePreference, PresentationGeneration, ProfileCatalogEntry, ProfileId,
-    ProfileStorageId, ReloadControl, TabId,
+    ProfileStorageId, ReloadControl, TabCycleDirection, TabId,
 };
 
 pub(crate) const HEADER_HEIGHT: u32 = 152;
@@ -139,6 +139,7 @@ pub(crate) enum ChromeAction {
     SelectTab(TabId),
     PreviousTab,
     NextTab,
+    MoveTab(TabCycleDirection),
     NewTab,
     CloseTab,
     Back,
@@ -726,6 +727,22 @@ impl ChromeFrame {
             library.bookmarked.is_some(),
             bookmarked,
         );
+        if width >= 520 {
+            add(
+                ChromeRect::new(282, 90, 76, 26),
+                ChromeAction::MoveTab(TabCycleDirection::Previous),
+                "< Move",
+                active > 0,
+                false,
+            );
+            add(
+                ChromeRect::new(362, 90, 76, 26),
+                ChromeAction::MoveTab(TabCycleDirection::Next),
+                "Move >",
+                active + 1 < tabs.len(),
+                false,
+            );
+        }
         let profile_label = if library.profile_unavailable {
             "Profile unavailable".to_owned()
         } else {

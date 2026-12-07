@@ -585,6 +585,30 @@ impl BrowserApp {
         Ok(())
     }
 
+    pub fn move_tab_adjacent(
+        &mut self,
+        window: BrowserWindowId,
+        tab: TabId,
+        direction: TabCycleDirection,
+    ) -> Result<bool, BrowserModelError> {
+        let browser_window = self
+            .windows
+            .get(&window)
+            .ok_or(BrowserModelError::UnknownWindow(window))?;
+        let tabs = browser_window.tabs();
+        let index = tabs
+            .iter()
+            .position(|candidate| candidate.id() == tab)
+            .ok_or(BrowserModelError::UnknownTab { window, tab })?;
+        let before = match direction {
+            TabCycleDirection::Previous if index > 0 => Some(tabs[index - 1].id()),
+            TabCycleDirection::Next if index + 1 < tabs.len() => tabs.get(index + 2).map(Tab::id),
+            _ => return Ok(false),
+        };
+        self.move_tab_before(window, tab, before)?;
+        Ok(true)
+    }
+
     pub fn begin_tab_cycle(
         &mut self,
         window: BrowserWindowId,
@@ -1511,6 +1535,59 @@ mod tests {
             app.submit_address_bar_edit(window),
             Err(BrowserModelError::AddressBarNotEditing { window })
         );
+    }
+
+    #[test]
+    fn adjacent_tab_moves_preserve_identity_and_do_not_wrap() {
+        let mut app = BrowserApp::new();
+        let window = app.create_window().unwrap();
+        let first = app.create_tab(window).unwrap();
+        let second = app.create_tab(window).unwrap();
+        let third = app.create_tab(window).unwrap();
+        let order = |app: &BrowserApp| {
+            let window = app.window(window).unwrap();
+            assert_eq!(window.active_tab_id(), Some(first));
+            window.tabs().iter().map(Tab::id).collect::<Vec<_>>()
+        };
+
+        assert!(
+            !app.move_tab_adjacent(window, first, TabCycleDirection::Previous)
+                .unwrap()
+        );
+        assert_eq!(order(&app), [first, second, third]);
+        assert!(
+            app.move_tab_adjacent(window, first, TabCycleDirection::Next)
+                .unwrap()
+        );
+        assert_eq!(order(&app), [second, first, third]);
+        assert!(
+            app.move_tab_adjacent(window, first, TabCycleDirection::Next)
+                .unwrap()
+        );
+        assert_eq!(order(&app), [second, third, first]);
+        assert!(
+            !app.move_tab_adjacent(window, first, TabCycleDirection::Next)
+                .unwrap()
+        );
+        assert_eq!(order(&app), [second, third, first]);
+        assert!(
+            app.move_tab_adjacent(window, first, TabCycleDirection::Previous)
+                .unwrap()
+        );
+        assert_eq!(order(&app), [second, first, third]);
+        assert!(
+            app.move_tab_adjacent(window, first, TabCycleDirection::Previous)
+                .unwrap()
+        );
+        assert_eq!(order(&app), [first, second, third]);
+
+        let other_window = app.create_window().unwrap();
+        let other = app.create_tab(other_window).unwrap();
+        assert_eq!(
+            app.move_tab_adjacent(window, other, TabCycleDirection::Next),
+            Err(BrowserModelError::UnknownTab { window, tab: other })
+        );
+        assert_eq!(order(&app), [first, second, third]);
     }
 
     #[test]
