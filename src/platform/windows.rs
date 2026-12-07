@@ -1382,37 +1382,31 @@ impl NativeShell {
                 return Ok(());
             }
             let target = editor.target;
-            return self.click_library_smoke_button(
-                event_loop,
-                ChromeAction::SubmitProfileName(target),
-            );
+            return self
+                .click_library_smoke_button(event_loop, ChromeAction::SubmitProfileName(target));
         }
         let created = self.profile_cycle_smoke_created;
         let renamed = self.profile_cycle_smoke_renamed;
-        let action = self
-            .presented_chrome
-            .as_ref()
-            .and_then(|frame| {
-                frame.buttons.iter().find_map(|button| {
-                    if !button.enabled {
-                        return None;
+        let action = self.presented_chrome.as_ref().and_then(|frame| {
+            frame.buttons.iter().find_map(|button| {
+                if !button.enabled {
+                    return None;
+                }
+                let matches_stage = match button.action {
+                    ChromeAction::EditProfileName(ProfileNameTarget::Create { .. }) => {
+                        created.is_none()
                     }
-                    let matches_stage = match button.action {
-                        ChromeAction::EditProfileName(ProfileNameTarget::Create { .. }) => {
-                            created.is_none()
-                        }
-                        ChromeAction::EditProfileName(ProfileNameTarget::Rename {
-                            storage_id,
-                            ..
-                        }) => created == Some(storage_id) && !renamed,
-                        ChromeAction::SelectProfile { storage_id, .. } => {
-                            created == Some(storage_id) && renamed
-                        }
-                        _ => false,
-                    };
-                    matches_stage.then_some(button.action)
-                })
-            });
+                    ChromeAction::EditProfileName(ProfileNameTarget::Rename {
+                        storage_id, ..
+                    }) => created == Some(storage_id) && !renamed,
+                    ChromeAction::SelectProfile { storage_id, .. } => {
+                        created == Some(storage_id) && renamed
+                    }
+                    _ => false,
+                };
+                matches_stage.then_some(button.action)
+            })
+        });
         let Some(action) = action else {
             if created.is_some() && self.library_chrome()?.can_next {
                 let selection = self

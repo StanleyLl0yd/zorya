@@ -1142,12 +1142,16 @@ mod tests {
         editor.backspace();
         assert!(editor.text().is_empty());
         assert!(editor.accepts(ChromeAction::SubmitProfileName(editor.target)));
-        assert!(!editor.accepts(ChromeAction::SubmitProfileName(
-            ProfileNameTarget::Create { revision: 2 }
-        )));
-        assert!(!editor.accepts(ChromeAction::CancelProfileName(
-            ProfileNameTarget::Create { revision: 2 }
-        )));
+        assert!(
+            !editor.accepts(ChromeAction::SubmitProfileName(ProfileNameTarget::Create {
+                revision: 2
+            }))
+        );
+        assert!(
+            !editor.accepts(ChromeAction::CancelProfileName(ProfileNameTarget::Create {
+                revision: 2
+            }))
+        );
     }
 
     #[test]
