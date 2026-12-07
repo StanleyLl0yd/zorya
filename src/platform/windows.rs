@@ -805,6 +805,7 @@ struct NativeShell {
     initial_navigation: Option<NavigationId>,
     restored_reload_pending: bool,
     session_restore_smoke_targets: Option<(TabId, TabId, TabId)>,
+    session_restore_shortcut_smoke_requested: bool,
     pending_navigation_cancel: Option<WorkerNavigationTarget>,
     pending_navigation_dispatch: Option<WorkerNavigationTarget>,
     startup_location: Option<String>,
@@ -905,6 +906,7 @@ impl NativeShell {
             initial_navigation: Some(initial_navigation),
             restored_reload_pending: false,
             session_restore_smoke_targets: None,
+            session_restore_shortcut_smoke_requested: false,
             pending_navigation_cancel: None,
             pending_navigation_dispatch: None,
             startup_location,
@@ -1358,6 +1360,17 @@ impl NativeShell {
             {
                 return Err("restored-tab smoke lost the exact presentation".into());
             }
+            if self.session_restore_shortcut_smoke_requested {
+                if self.tab != fallback
+                    || window.tab(first).is_some()
+                    || self.materialized_tabs.contains(&first)
+                    || !self.materialized_tabs.contains(&fallback)
+                {
+                    return Err("numbered tab shortcut did not present the exact target".into());
+                }
+                self.shutdown(event_loop);
+                return Ok(());
+            }
             if self.tab == first {
                 if !self.materialized_tabs.contains(&first)
                     || self.materialized_tabs.contains(&fallback)
@@ -1411,9 +1424,10 @@ impl NativeShell {
                 if presented_order != order {
                     return Err("tab reorder smoke presented stale tab identities".into());
                 }
-                let sync = self.session_restore_sync.as_ref().ok_or_else(|| {
-                    "tab reorder smoke lost session synchronization".to_string()
-                })?;
+                let sync = self
+                    .session_restore_sync
+                    .as_ref()
+                    .ok_or_else(|| "tab reorder smoke lost session synchronization".to_string())?;
                 let persisted_window = sync.session_window(self.browser_window);
                 let persisted_order = order
                     .iter()
@@ -1435,24 +1449,24 @@ impl NativeShell {
                     != persisted_order
                     || session_window.active_tab() != persisted_order.first().copied()
                 {
-                    return Err("tab reorder smoke did not synchronize the reordered session".into());
+                    return Err(
+                        "tab reorder smoke did not synchronize the reordered session".into(),
+                    );
                 }
                 return self.click_library_smoke_button(event_loop, ChromeAction::NextTab);
             }
             if self.tab != original
                 || window.tab(first).is_some()
                 || !self.materialized_tabs.contains(&fallback)
-                || window
-                    .tabs()
-                    .iter()
-                    .map(|tab| tab.id())
-                    .collect::<Vec<_>>()
+                || window.tabs().iter().map(|tab| tab.id()).collect::<Vec<_>>()
                     != [fallback, original]
             {
-                return Err("restored-tab smoke did not cycle back in the reordered tab strip".into());
+                return Err(
+                    "restored-tab smoke did not cycle back in the reordered tab strip".into(),
+                );
             }
-            self.shutdown(event_loop);
-            return Ok(());
+            self.session_restore_shortcut_smoke_requested = true;
+            return self.select_numbered_tab(event_loop, "1");
         }
         let profile = self.active_profile_id()?;
         let persisted_markers = self
@@ -4853,6 +4867,21 @@ impl NativeShell {
         Ok(())
     }
 
+    fn select_numbered_tab(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        key: &str,
+    ) -> Result<(), String> {
+        let target = self
+            .browser
+            .window(self.browser_window)
+            .and_then(|window| window.tab_for_number_shortcut(key));
+        match target {
+            Some(tab) => self.queue_chrome_action(event_loop, ChromeAction::SelectTab(tab)),
+            None => Ok(()),
+        }
+    }
+
     fn handle_keyboard_input(
         &mut self,
         event_loop: &ActiveEventLoop,
@@ -4995,6 +5024,12 @@ impl NativeShell {
         }
 
         match event.logical_key {
+            Key::Named(NamedKey::PageUp) if !shift => {
+                self.queue_chrome_action(event_loop, ChromeAction::PreviousTab)
+            }
+            Key::Named(NamedKey::PageDown) if !shift => {
+                self.queue_chrome_action(event_loop, ChromeAction::NextTab)
+            }
             Key::Character(character)
                 if !self.modifiers.shift_key() && character.as_str().eq_ignore_ascii_case("t") =>
             {
@@ -5053,10 +5088,9 @@ impl NativeShell {
                 event_loop,
                 ChromeAction::MoveTab(TabCycleDirection::Previous),
             ),
-            Key::Named(NamedKey::PageDown) if shift => self.queue_chrome_action(
-                event_loop,
-                ChromeAction::MoveTab(TabCycleDirection::Next),
-            ),
+            Key::Named(NamedKey::PageDown) if shift => {
+                self.queue_chrome_action(event_loop, ChromeAction::MoveTab(TabCycleDirection::Next))
+            }
             Key::Named(NamedKey::Tab) => {
                 let action = if self.modifiers.shift_key() {
                     ChromeAction::PreviousTab
@@ -5064,6 +5098,9 @@ impl NativeShell {
                     ChromeAction::NextTab
                 };
                 self.queue_chrome_action(event_loop, action)
+            }
+            Key::Character(character) if !shift => {
+                self.select_numbered_tab(event_loop, character.as_str())
             }
             _ => Ok(()),
         }

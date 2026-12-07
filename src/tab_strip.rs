@@ -61,6 +61,15 @@ impl TabStripSnapshot {
 }
 
 impl BrowserWindow {
+    pub fn tab_for_number_shortcut(&self, key: &str) -> Option<TabId> {
+        match key.as_bytes() {
+            [digit @ b'1'..=b'8'] => self.tabs().get(usize::from(*digit - b'1')),
+            [b'9'] => self.tabs().last(),
+            _ => None,
+        }
+        .map(|tab| tab.id())
+    }
+
     pub fn tab_strip_snapshot(&self) -> TabStripSnapshot {
         let committed_active = self.active_tab_id();
         let pending_activation = self.pending_tab_activation();
@@ -103,6 +112,44 @@ mod tests {
             .id();
         app.commit_navigation(window, tab, navigation, location)
             .expect("commit navigation");
+    }
+
+    #[test]
+    fn numbered_shortcuts_use_current_full_order_and_last_tab() {
+        let mut app = BrowserApp::new();
+        let window = app.create_window().expect("window");
+        assert_eq!(
+            app.window(window)
+                .expect("window")
+                .tab_for_number_shortcut("9"),
+            None
+        );
+        let first = app.create_tab(window).expect("first");
+        let second = app.create_tab(window).expect("second");
+        let model = app.window(window).expect("window");
+        assert_eq!(model.tab_for_number_shortcut("1"), Some(first));
+        assert_eq!(model.tab_for_number_shortcut("2"), Some(second));
+        assert_eq!(model.tab_for_number_shortcut("3"), None);
+        assert_eq!(model.tab_for_number_shortcut("9"), Some(second));
+        for key in ["", "0", "10", "+1", "01", "９", "a"] {
+            assert_eq!(model.tab_for_number_shortcut(key), None);
+        }
+
+        let more = (0..8)
+            .map(|_| app.create_tab(window).expect("tab"))
+            .collect::<Vec<_>>();
+        let last = more[7];
+        let model = app.window(window).expect("window");
+        assert_eq!(model.tab_for_number_shortcut("8"), Some(more[5]));
+        assert_eq!(model.tab_for_number_shortcut("9"), Some(last));
+
+        app.move_tab_before(window, last, Some(first))
+            .expect("reorder");
+        let model = app.window(window).expect("window");
+        assert_eq!(model.tab_for_number_shortcut("1"), Some(last));
+        assert_eq!(model.tab_for_number_shortcut("2"), Some(first));
+        assert_eq!(model.tab_for_number_shortcut("9"), Some(more[6]));
+        assert_eq!(model.active_tab_id(), Some(first));
     }
 
     #[test]
