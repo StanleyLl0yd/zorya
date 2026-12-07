@@ -1389,7 +1389,11 @@ impl NativeShell {
                 let session_window = persisted_window
                     .and_then(|id| snapshot.window(id))
                     .ok_or_else(|| "tab reorder smoke lost persisted window".to_string())?;
-                if session_window.tabs().iter().map(|tab| tab.id()).collect::<Vec<_>>()
+                if session_window
+                    .tabs()
+                    .iter()
+                    .map(|tab| tab.id())
+                    .collect::<Vec<_>>()
                     != persisted_order
                     || session_window.active_tab() != persisted_order.first().copied()
                 {
@@ -1400,7 +1404,11 @@ impl NativeShell {
             if self.tab != original
                 || window.tab(first).is_some()
                 || !self.materialized_tabs.contains(&fallback)
-                || window.tabs().iter().map(|tab| tab.id()).collect::<Vec<_>>()
+                || window
+                    .tabs()
+                    .iter()
+                    .map(|tab| tab.id())
+                    .collect::<Vec<_>>()
                     != [fallback, original]
             {
                 return Err("restored-tab smoke did not cycle back in the reordered tab strip".into());

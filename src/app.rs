@@ -602,9 +602,7 @@ impl BrowserApp {
             .ok_or(BrowserModelError::UnknownTab { window, tab })?;
         let before = match direction {
             TabCycleDirection::Previous if index > 0 => Some(tabs[index - 1].id()),
-            TabCycleDirection::Next if index + 1 < tabs.len() => {
-                tabs.get(index + 2).map(Tab::id)
-            }
+            TabCycleDirection::Next if index + 1 < tabs.len() => tabs.get(index + 2).map(Tab::id),
             _ => return Ok(false),
         };
         self.move_tab_before(window, tab, before)?;
@@ -1552,17 +1550,35 @@ mod tests {
             window.tabs().iter().map(Tab::id).collect::<Vec<_>>()
         };
 
-        assert!(!app.move_tab_adjacent(window, first, TabCycleDirection::Previous).unwrap());
+        assert!(
+            !app.move_tab_adjacent(window, first, TabCycleDirection::Previous)
+                .unwrap()
+        );
         assert_eq!(order(&app), [first, second, third]);
-        assert!(app.move_tab_adjacent(window, first, TabCycleDirection::Next).unwrap());
+        assert!(
+            app.move_tab_adjacent(window, first, TabCycleDirection::Next)
+                .unwrap()
+        );
         assert_eq!(order(&app), [second, first, third]);
-        assert!(app.move_tab_adjacent(window, first, TabCycleDirection::Next).unwrap());
+        assert!(
+            app.move_tab_adjacent(window, first, TabCycleDirection::Next)
+                .unwrap()
+        );
         assert_eq!(order(&app), [second, third, first]);
-        assert!(!app.move_tab_adjacent(window, first, TabCycleDirection::Next).unwrap());
+        assert!(
+            !app.move_tab_adjacent(window, first, TabCycleDirection::Next)
+                .unwrap()
+        );
         assert_eq!(order(&app), [second, third, first]);
-        assert!(app.move_tab_adjacent(window, first, TabCycleDirection::Previous).unwrap());
+        assert!(
+            app.move_tab_adjacent(window, first, TabCycleDirection::Previous)
+                .unwrap()
+        );
         assert_eq!(order(&app), [second, first, third]);
-        assert!(app.move_tab_adjacent(window, first, TabCycleDirection::Previous).unwrap());
+        assert!(
+            app.move_tab_adjacent(window, first, TabCycleDirection::Previous)
+                .unwrap()
+        );
         assert_eq!(order(&app), [first, second, third]);
 
         let other_window = app.create_window().unwrap();
