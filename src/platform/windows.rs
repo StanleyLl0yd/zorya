@@ -751,6 +751,8 @@ enum LibrarySmokeStage {
     BookmarkNavigation(EngineCommittedDocumentAuthority),
     History,
     HistoryNavigation(EngineCommittedDocumentAuthority),
+    RemoveHistory,
+    RemoveBookmark,
 }
 
 struct NativeShell {
@@ -4189,6 +4191,52 @@ impl NativeShell {
         self.dispatch_navigation_start(self.tab, start).map(|_| ())
     }
 
+    fn remove_library_item(
+        &mut self,
+        profile: ProfileId,
+        selection: LibrarySelection,
+        id: LibraryEntryId,
+        revision: u64,
+    ) -> Result<(), String> {
+        if self.library != Some(selection) || self.active_profile_id()? != profile {
+            return Ok(());
+        }
+        let action = ChromeAction::RemoveLibraryItem {
+            selection,
+            id,
+            revision,
+        };
+        if !self.library_chrome()?.allows_removal(action) {
+            return Ok(());
+        }
+        match (selection.kind, id) {
+            (LibraryKind::History, LibraryEntryId::Visit(id)) => {
+                self.profile_runtime
+                    .active_browsing_history_mut(profile)
+                    .map_err(|error| error.to_string())?
+                    .remove_visit(id)
+                    .ok_or_else(|| "validated history entry is missing".to_string())?;
+                self.drive_history_save(ProfileHistorySaveUrgency::Normal)?;
+            }
+            (LibraryKind::Bookmarks, LibraryEntryId::Bookmark(id)) => {
+                self.profile_runtime
+                    .remove_bookmark(profile, id)
+                    .map_err(|error| error.to_string())?
+                    .ok_or_else(|| "validated bookmark is missing".to_string())?;
+                self.drive_bookmarks_save(ProfileBookmarksSaveUrgency::Normal)?;
+            }
+            _ => return Ok(()),
+        }
+        if selection.page > 0 && !self.library_chrome()?.has_entries() {
+            self.library = Some(LibrarySelection {
+                page: selection.page - 1,
+                ..selection
+            });
+        }
+        self.redraw_chrome();
+        Ok(())
+    }
+
     fn chrome_context(&self) -> Option<(ProfileId, TabId, PresentationGeneration)> {
         if self.shutdown_requested
             || !self.worker_ready
@@ -4476,6 +4524,11 @@ impl NativeShell {
                 id,
                 revision,
             } => self.open_library_item(pending.profile, selection, id, revision),
+            ChromeAction::RemoveLibraryItem {
+                selection,
+                id,
+                revision,
+            } => self.remove_library_item(pending.profile, selection, id, revision),
             ChromeAction::ToggleBookmark(expected) => {
                 if pending.document.is_some()
                     && pending.document == self.presented_document
@@ -4616,7 +4669,10 @@ impl NativeShell {
         stage: LibrarySmokeStage,
     ) -> Result<(), String> {
         match stage {
-            LibrarySmokeStage::Bookmarks | LibrarySmokeStage::History => {
+            LibrarySmokeStage::Bookmarks
+            | LibrarySmokeStage::History
+            | LibrarySmokeStage::RemoveHistory
+            | LibrarySmokeStage::RemoveBookmark => {
                 let profile = self.active_profile_id()?;
                 let expected = self
                     .http_smoke_location
@@ -4624,7 +4680,7 @@ impl NativeShell {
                     .ok_or_else(|| "library smoke has no fixture URL".to_string())?;
                 let runtime = &self.profile_runtime;
                 let (kind, id, revision) = match stage {
-                    LibrarySmokeStage::Bookmarks => {
+                    LibrarySmokeStage::Bookmarks | LibrarySmokeStage::RemoveBookmark => {
                         let bookmark = runtime
                             .active_bookmarks(profile)
                             .map_err(|error| error.to_string())?
@@ -4642,7 +4698,7 @@ impl NativeShell {
                                 .map_err(|error| error.to_string())?,
                         )
                     }
-                    LibrarySmokeStage::History => {
+                    LibrarySmokeStage::History | LibrarySmokeStage::RemoveHistory => {
                         let visit = runtime
                             .active_browsing_history(profile)
                             .map_err(|error| error.to_string())?
@@ -4665,6 +4721,65 @@ impl NativeShell {
                 let document = self
                     .presented_document
                     .ok_or_else(|| "library smoke has no presented document".to_string())?;
+                if matches!(
+                    stage,
+                    LibrarySmokeStage::RemoveHistory | LibrarySmokeStage::RemoveBookmark
+                ) {
+                    let selection = LibrarySelection { kind, page: 0 };
+                    self.click_library_smoke_button(
+                        event_loop,
+                        ChromeAction::RemoveLibraryItem {
+                            selection,
+                            id,
+                            revision,
+                        },
+                    )?;
+                    self.remove_library_item(profile, selection, id, revision)?;
+                    let runtime = &self.profile_runtime;
+                    let (removed, actual_revision) = match id {
+                        LibraryEntryId::Visit(id) => (
+                            !runtime
+                                .active_browsing_history(profile)
+                                .map_err(|error| error.to_string())?
+                                .visits()
+                                .iter()
+                                .any(|visit| visit.id() == id),
+                            runtime
+                                .browsing_history_mutation_revision(profile)
+                                .map_err(|error| error.to_string())?,
+                        ),
+                        LibraryEntryId::Bookmark(id) => (
+                            runtime
+                                .active_bookmarks(profile)
+                                .map_err(|error| error.to_string())?
+                                .bookmark(id)
+                                .is_none(),
+                            runtime
+                                .bookmarks_mutation_revision(profile)
+                                .map_err(|error| error.to_string())?,
+                        ),
+                    };
+                    if !removed
+                        || revision.checked_add(1) != Some(actual_revision)
+                        || self.presented_document != Some(document)
+                    {
+                        return Err("library removal smoke lost exact entry ownership".into());
+                    }
+                    if matches!(stage, LibrarySmokeStage::RemoveHistory) {
+                        self.click_library_smoke_button(
+                            event_loop,
+                            ChromeAction::ToggleLibrary(LibraryKind::Bookmarks),
+                        )?;
+                        self.library_smoke_stage = Some(LibrarySmokeStage::RemoveBookmark);
+                        return self.start_frame();
+                    }
+                    if self.library_chrome()?.bookmarked != Some(false) {
+                        return Err("library smoke did not remove the bookmark".into());
+                    }
+                    self.library_smoke_stage = None;
+                    self.shutdown(event_loop);
+                    return Ok(());
+                }
                 self.click_library_smoke_button(
                     event_loop,
                     ChromeAction::OpenLibraryItem {
@@ -4714,14 +4829,10 @@ impl NativeShell {
                     } else {
                         self.click_library_smoke_button(
                             event_loop,
-                            ChromeAction::ToggleBookmark(true),
+                            ChromeAction::ToggleLibrary(LibraryKind::History),
                         )?;
-                        if self.library_chrome()?.bookmarked != Some(false) {
-                            return Err("library smoke did not remove the bookmark".into());
-                        }
-                        self.library_smoke_stage = None;
-                        self.shutdown(event_loop);
-                        Ok(())
+                        self.library_smoke_stage = Some(LibrarySmokeStage::RemoveHistory);
+                        self.start_frame()
                     }
                 } else if self.http_smoke_committed {
                     self.dispatch_http_smoke_frame()

@@ -157,6 +157,11 @@ pub(crate) enum ChromeAction {
         id: LibraryEntryId,
         revision: u64,
     },
+    RemoveLibraryItem {
+        selection: LibrarySelection,
+        id: LibraryEntryId,
+        revision: u64,
+    },
     ToggleBookmark(bool),
     SelectProfile {
         selection: LibrarySelection,
@@ -167,6 +172,23 @@ pub(crate) enum ChromeAction {
     EditProfileName(ProfileNameTarget),
     SubmitProfileName(ProfileNameTarget),
     CancelProfileName(ProfileNameTarget),
+}
+
+impl ChromeAction {
+    fn removal(self) -> Option<Self> {
+        match self {
+            Self::OpenLibraryItem {
+                selection,
+                id,
+                revision,
+            } => Some(Self::RemoveLibraryItem {
+                selection,
+                id,
+                revision,
+            }),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -532,6 +554,16 @@ impl LibraryChrome {
         crate::validate_startup_location(&entry.text).ok()
     }
 
+    pub(crate) fn allows_removal(&self, action: ChromeAction) -> bool {
+        self.entries
+            .iter()
+            .any(|entry| entry.action.removal() == Some(action))
+    }
+
+    pub(crate) fn has_entries(&self) -> bool {
+        !self.entries.is_empty()
+    }
+
     pub(crate) fn allows_profile_selection(&self, action: ChromeAction) -> bool {
         matches!(action, ChromeAction::SelectProfile { .. })
             && self
@@ -761,7 +793,8 @@ impl ChromeFrame {
             for (index, entry) in library.entries.iter().enumerate() {
                 let y = HEADER_HEIGHT + index as u32 * LIBRARY_ROW_HEIGHT;
                 let rename = entry.rename.filter(|_| layout.profile_management);
-                let row_width = if rename.is_some() {
+                let removal = entry.action.removal();
+                let row_width = if rename.is_some() || removal.is_some() {
                     width - 96
                 } else {
                     width - 8
@@ -777,6 +810,15 @@ impl ChromeFrame {
                     entry.enabled && library.editor.is_none(),
                     entry.selected,
                 );
+                if let Some(action) = removal {
+                    add(
+                        ChromeRect::new(width - 88, y, 84, 26),
+                        action,
+                        "Remove",
+                        library.editor.is_none(),
+                        false,
+                    );
+                }
                 if let Some(target) = rename {
                     add(
                         ChromeRect::new(width - 88, y, 84, 26),
@@ -981,6 +1023,9 @@ mod tests {
             revision: 6,
         };
         assert_eq!(library.resolve(stale), None);
+        assert!(library.allows_removal(first.removal().unwrap()));
+        assert!(!library.allows_removal(stale.removal().unwrap()));
+        assert!(!library.allows_removal(first));
         let selection = LibrarySelection {
             page: 1,
             ..selection
@@ -993,6 +1038,7 @@ mod tests {
             test_profile(),
         );
         assert_eq!(library.resolve(first), None);
+        assert!(!library.allows_removal(first.removal().unwrap()));
         assert_eq!(library.entries.len(), 2);
         assert!(library.can_previous);
         assert!(!library.can_next);
@@ -1011,6 +1057,8 @@ mod tests {
         );
         assert!(!library.entries[0].enabled);
         assert_eq!(library.resolve(library.entries[0].action), None);
+        assert!(library.allows_removal(library.entries[0].action.removal().unwrap()));
+        assert!(!library.allows_removal(first.removal().unwrap()));
         assert_eq!(library.resolve(first), None);
 
         let layout = ChromeLayout::new(1100, 760, 1.0)
