@@ -689,6 +689,45 @@ mod tests {
     }
 
     #[test]
+    fn removing_one_bookmark_survives_an_older_in_flight_save() {
+        let root = TempRoot::new();
+        let mut runtime = ProfileRuntime::new();
+        let profile = load_profile(&mut runtime, root.path());
+        let location = "https://example.test/duplicate";
+        let removed = runtime.add_bookmark(profile, "First", location).unwrap();
+        let kept = runtime.add_bookmark(profile, "Second", location).unwrap();
+        let old_save = runtime.begin_bookmarks_save(profile).unwrap();
+
+        assert!(runtime.remove_bookmark(profile, removed).unwrap().is_some());
+        assert!(runtime.remove_bookmark(profile, removed).unwrap().is_none());
+        assert_eq!(runtime.bookmarks_mutation_revision(profile).unwrap(), 3);
+        let completion = old_save.execute();
+        assert!(completion.result().is_ok());
+        runtime.complete_bookmarks_save(completion).unwrap();
+        assert!(runtime.bookmarks_is_dirty(profile).unwrap());
+        let active = runtime.active_bookmarks(profile).unwrap();
+        assert_eq!(active.len(), 1);
+        assert!(active.bookmark(kept).is_some());
+
+        let completion = runtime
+            .begin_bookmarks_save_if_dirty(profile)
+            .unwrap()
+            .unwrap()
+            .execute();
+        assert!(completion.result().is_ok());
+        runtime.complete_bookmarks_save(completion).unwrap();
+        assert!(!runtime.bookmarks_is_dirty(profile).unwrap());
+        let persisted = BookmarksStore::open(root.path())
+            .unwrap()
+            .load()
+            .unwrap()
+            .into_snapshot();
+        assert_eq!(persisted.len(), 1);
+        assert_eq!(persisted.bookmarks()[0].id(), kept);
+        assert_eq!(persisted.bookmarks()[0].location(), location);
+    }
+
+    #[test]
     fn concurrent_bookmarks_writer_failure_preserves_runtime_generation_and_dirty_state() {
         let root = TempRoot::new();
         let mut runtime = ProfileRuntime::new();
