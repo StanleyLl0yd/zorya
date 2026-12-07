@@ -618,6 +618,21 @@ impl RestoredTabAction {
             Self::CloseFallback(close) => close.activation(),
         }
     }
+
+    fn is_current(self, browser: &BrowserApp, window: BrowserWindowId, source: TabId) -> bool {
+        let start = self.activation();
+        let intent = start.intent();
+        start.superseded().is_none()
+            && intent.from() == source
+            && browser.window(window).is_some_and(|window| {
+                window.pending_tab_activation() == Some(intent)
+                    && window.active_tab_id() == Some(source)
+                    && window.tab(intent.to()).is_some_and(|tab| {
+                        tab.navigation().current_entry().is_some()
+                            && tab.navigation().pending().is_none()
+                    })
+            })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1268,8 +1283,11 @@ impl NativeShell {
                 || window
                     .active_tab()
                     .is_some_and(|tab| tab.navigation().is_loading())
-                || self.presented_chrome.as_ref().is_some_and(|frame| frame.loading)
             {
+                return Ok(());
+            }
+            if self.presented_chrome.as_ref().is_some_and(|frame| frame.loading) {
+                self.redraw_chrome();
                 return Ok(());
             }
             let active = window.active_tab_id();
@@ -3438,14 +3456,7 @@ impl NativeShell {
         {
             return Err("invalid restored-tab materialization state".into());
         }
-        let current = self.browser.window(self.browser_window).is_some_and(|window| {
-            window.pending_tab_activation() == Some(intent)
-                && window.active_tab_id() == Some(intent.from())
-                && window
-                    .tab(intent.to())
-                    .is_some_and(|tab| tab.navigation().current_entry().is_some())
-        });
-        if !current {
+        if !action.is_current(&self.browser, self.browser_window, self.tab) {
             return Err("restored-tab materialization has no exact saved location".into());
         }
         let profile = self.active_profile_id()?;
@@ -4972,18 +4983,10 @@ impl NativeShell {
             } => (navigation, activate_after_create),
             NativeTabCreateKind::Restored { profile, action } => {
                 let intent = action.activation().intent();
-                let current = self
-                    .browser
-                    .window(target.window())
-                    .is_some_and(|window| {
-                        window.pending_tab_activation() == Some(intent)
-                            && window.active_tab_id() == Some(intent.from())
-                    });
                 if self.active_profile_id()? != profile
                     || target.window() != self.browser_window
                     || target.tab() != intent.to()
-                    || self.tab != intent.from()
-                    || !current
+                    || !action.is_current(&self.browser, target.window(), self.tab)
                     || self.materialized_tabs.contains(&target.tab())
                 {
                     return Err("restored View completion does not match its live owner".into());
@@ -7108,6 +7111,55 @@ mod tests {
         browser
             .commit_navigation(window, tab, navigation, location)
             .unwrap()
+    }
+
+    #[test]
+    fn restored_materialization_rejects_stale_or_wrong_targets_without_losing_location() {
+        let mut browser = BrowserApp::bootstrap().unwrap();
+        let window = browser.windows().next().unwrap().id();
+        let source = browser.window(window).unwrap().active_tab_id().unwrap();
+        let restored = browser.create_tab(window).unwrap();
+        let location = "https://example.test/restored";
+        let navigation = browser
+            .begin_navigation(window, restored, location)
+            .unwrap()
+            .intent()
+            .id();
+        browser
+            .commit_navigation(window, restored, navigation, location)
+            .unwrap();
+        let other_window = browser.create_window().unwrap();
+
+        let start = browser.begin_tab_activation(window, restored).unwrap();
+        let action = RestoredTabAction::Activate(start);
+        assert!(action.is_current(&browser, window, source));
+        assert!(!action.is_current(&browser, window, restored));
+        assert!(!action.is_current(&browser, other_window, source));
+        browser
+            .cancel_tab_activation(window, start.intent().id())
+            .unwrap();
+        assert!(!action.is_current(&browser, window, source));
+
+        let TabCloseStart::ActiveWithFallback(close) =
+            browser.begin_tab_close(window, source).unwrap()
+        else {
+            panic!("expected active close with a restored fallback");
+        };
+        let fallback = RestoredTabAction::CloseFallback(close);
+        assert!(fallback.is_current(&browser, window, source));
+        assert!(!action.is_current(&browser, window, source));
+        browser
+            .cancel_tab_activation(window, close.activation().intent().id())
+            .unwrap();
+        assert!(!fallback.is_current(&browser, window, source));
+
+        let window = browser.window(window).unwrap();
+        assert_eq!(window.active_tab_id(), Some(source));
+        assert_eq!(window.tabs().len(), 2);
+        assert_eq!(
+            window.tab(restored).unwrap().navigation().display_location(),
+            Some(location)
+        );
     }
 
     #[test]
