@@ -8,6 +8,10 @@ on:
       - ".github/scripts/smoke-public-documents.ps1"
   workflow_dispatch:
 
+concurrency:
+  group: public-document-compatibility-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions: {}
 
 jobs:

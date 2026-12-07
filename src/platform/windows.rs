@@ -5216,7 +5216,9 @@ impl NativeShell {
                                 return;
                             }
                             if self.run_mode == RunMode::ExitAfterPublicDocument {
-                                println!("Public document committed: status={status} bytes={source_bytes}");
+                                println!(
+                                    "Public document committed: status={status} bytes={source_bytes}"
+                                );
                             }
                         }
                         if target.tab == self.tab {
@@ -5573,21 +5575,27 @@ impl NativeShell {
                                 }
                             } else if self.http_smoke_frame == Some(target) {
                                 if self.run_mode == RunMode::ExitAfterPublicDocument {
-                                    let current_chrome = self.presented_chrome.as_ref().is_some_and(|frame| {
-                                        frame.tab == self.tab
-                                            && frame.generation == self.presentation.generation()
-                                            && self.active_profile_id().ok() == Some(frame.profile)
-                                            && !frame.editing
-                                            && !frame.loading
-                                            && Some(frame.address.as_str())
-                                                == self.http_smoke_location.as_deref()
-                                    });
+                                    let current_chrome =
+                                        self.presented_chrome.as_ref().is_some_and(|frame| {
+                                            frame.tab == self.tab
+                                                && frame.generation == self.presentation.generation()
+                                                && self.active_profile_id().ok() == Some(frame.profile)
+                                                && frame.layout.width > 0
+                                                && frame.layout.content_height() > 0
+                                                && !frame.editing
+                                                && !frame.loading
+                                                && Some(frame.address.as_str())
+                                                    == self.http_smoke_location.as_deref()
+                                        });
                                     if !current_chrome
                                         || info.document.is_none()
                                         || self.presented_document != info.document
                                         || !info.rendered
                                     {
-                                        self.fail(event_loop, "public document smoke did not verify a fresh committed Web frame and current address");
+                                        self.fail(
+                                            event_loop,
+                                            "public document smoke did not verify a fresh committed Web frame and current address",
+                                        );
                                         return;
                                     }
                                     self.public_smoke_presented = true;
@@ -7339,6 +7347,35 @@ mod tests {
 
         let empty = profile_root_from_local_app_data(Some(OsString::new())).unwrap_err();
         assert_eq!(empty.kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn public_document_smoke_requires_a_new_absolute_data_root() {
+        for input in [None, Some(OsString::new()), Some(OsString::from("relative"))] {
+            assert_eq!(
+                public_smoke_data_root(input).unwrap_err().kind(),
+                io::ErrorKind::InvalidInput
+            );
+        }
+
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "zorya-public-root-test-{}-{timestamp}",
+            std::process::id()
+        ));
+        let input = Some(root.as_os_str().to_owned());
+        assert_eq!(
+            PathBuf::from(public_smoke_data_root(input.clone()).unwrap()),
+            root
+        );
+        assert_eq!(
+            public_smoke_data_root(input).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        std::fs::remove_dir(root).unwrap();
     }
 
     #[test]
