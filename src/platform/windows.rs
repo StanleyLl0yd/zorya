@@ -15,20 +15,20 @@ use crate::engine::{
     Viewport,
 };
 use crate::{
-    ActiveTabCloseHandoff, BrowserApp, BrowserCommand, BrowserCommandEffect, BrowserNavigationCommit,
-    BrowserWindowId, ColorSchemePreference, NavigationId, NavigationStart, PreparedProfile,
-    PresentationFramePermit,
-    PresentationGeneration, PresentationHandoffError, ProfileBookmarkToggleOutcome,
-    ProfileBookmarksSavePolicy, ProfileBookmarksSaveScheduler, ProfileBookmarksSaveUrgency,
-    ProfileCatalogCreateError, ProfileCatalogCreateIntent, ProfileCatalogDiscoverIntent,
-    ProfileCatalogEntry, ProfileCatalogRenameError, ProfileCatalogRenameIntent,
-    ProfileHistorySavePolicy, ProfileHistorySaveScheduler, ProfileHistorySaveUrgency, ProfileId,
-    ProfileLock, ProfileLockOwner, ProfilePreparationError, ProfileRuntime, ProfileRuntimeError,
-    ProfileSelectionIntent, ProfileSessionRestoreSavePolicy, ProfileSessionRestoreSaveScheduler,
-    ProfileSessionRestoreSaveUrgency, ProfileSessionRestoreSync, ProfileSettingsSavePolicy,
-    ProfileSettingsSaveScheduler, ProfileSettingsSaveUrgency, ProfileStorageId, ProfileWorker,
-    ProfileWorkerCompletion, TabActivationStart, TabCloseStart, TabCycleDirection, TabId,
-    TabPresentationHandoff, TargetFramePermit, WebContentPresentation,
+    ActiveTabCloseHandoff, BrowserApp, BrowserCommand, BrowserCommandEffect,
+    BrowserNavigationCommit, BrowserWindowId, ColorSchemePreference, NavigationId, NavigationStart,
+    PreparedProfile, PresentationFramePermit, PresentationGeneration, PresentationHandoffError,
+    ProfileBookmarkToggleOutcome, ProfileBookmarksSavePolicy, ProfileBookmarksSaveScheduler,
+    ProfileBookmarksSaveUrgency, ProfileCatalogCreateError, ProfileCatalogCreateIntent,
+    ProfileCatalogDiscoverIntent, ProfileCatalogEntry, ProfileCatalogRenameError,
+    ProfileCatalogRenameIntent, ProfileHistorySavePolicy, ProfileHistorySaveScheduler,
+    ProfileHistorySaveUrgency, ProfileId, ProfileLock, ProfileLockOwner, ProfilePreparationError,
+    ProfileRuntime, ProfileRuntimeError, ProfileSelectionIntent, ProfileSessionRestoreSavePolicy,
+    ProfileSessionRestoreSaveScheduler, ProfileSessionRestoreSaveUrgency,
+    ProfileSessionRestoreSync, ProfileSettingsSavePolicy, ProfileSettingsSaveScheduler,
+    ProfileSettingsSaveUrgency, ProfileStorageId, ProfileWorker, ProfileWorkerCompletion,
+    TabActivationStart, TabCloseStart, TabCycleDirection, TabId, TabPresentationHandoff,
+    TargetFramePermit, WebContentPresentation,
 };
 use pollster::block_on;
 use rarog_compositor::{
@@ -1286,7 +1286,11 @@ impl NativeShell {
             {
                 return Ok(());
             }
-            if self.presented_chrome.as_ref().is_some_and(|frame| frame.loading) {
+            if self
+                .presented_chrome
+                .as_ref()
+                .is_some_and(|frame| frame.loading)
+            {
                 self.redraw_chrome();
                 return Ok(());
             }
@@ -5011,12 +5015,9 @@ impl NativeShell {
             }
         };
         if let Err(error) = result {
-            let _ = self.browser.fail_navigation(
-                self.browser_window,
-                target.tab(),
-                navigation,
-                &error,
-            );
+            let _ =
+                self.browser
+                    .fail_navigation(self.browser_window, target.tab(), navigation, &error);
             let _ = self.browser.close_tab(self.browser_window, target.tab());
             return Err(error);
         }
@@ -7157,7 +7158,11 @@ mod tests {
         assert_eq!(window.active_tab_id(), Some(source));
         assert_eq!(window.tabs().len(), 2);
         assert_eq!(
-            window.tab(restored).unwrap().navigation().display_location(),
+            window
+                .tab(restored)
+                .unwrap()
+                .navigation()
+                .display_location(),
             Some(location)
         );
     }
