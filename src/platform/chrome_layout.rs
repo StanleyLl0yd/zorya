@@ -3,7 +3,6 @@ use crate::{
     ColorSchemePreference, PresentationGeneration, ProfileCatalogEntry, ProfileId,
     ProfileStorageId, ReloadControl, TabId,
 };
-use std::collections::BTreeSet;
 
 pub(crate) const HEADER_HEIGHT: u32 = 152;
 const LIBRARY_ROWS: usize = 3;
@@ -583,7 +582,6 @@ impl ChromeFrame {
         profile: ProfileId,
         generation: PresentationGeneration,
         cursor: Option<AddressCursor>,
-        materialized_tabs: &BTreeSet<TabId>,
         library: &LibraryChrome,
     ) -> Option<Self> {
         let snapshot = window.chrome_snapshot()?;
@@ -621,14 +619,11 @@ impl ChromeFrame {
                 ChromeRect::new(66 + index as u32 * slot_width, 4, slot_width - 3, 26),
                 ChromeAction::SelectTab(item.tab()),
                 &label,
-                materialized_tabs.contains(&item.tab()),
+                true,
                 item.committed_active(),
             );
         }
-        let cycle_enabled = tabs.len() > 1
-            && tabs
-                .iter()
-                .all(|item| materialized_tabs.contains(&item.tab()));
+        let cycle_enabled = tabs.len() > 1;
         for (offset, action, label, enabled) in [
             (124, ChromeAction::PreviousTab, "<", cycle_enabled),
             (94, ChromeAction::NextTab, ">", cycle_enabled),

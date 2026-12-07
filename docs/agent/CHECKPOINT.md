@@ -1,10 +1,10 @@
-# Development checkpoint — 2026-12-04
+# Development checkpoint — 2026-12-07
 
 ## Objective
 Next usable Technical Preview. Z4 remains open; unrelated safe product work may proceed.
 Published v0.1.0 remains immutable. No Alpha or general Web compatibility claim.
 
-## Integrated baseline
+## Previous integrated baseline
 - Protected signed main `07c2c9db65d1704006db5a56a4f38fc5fc12ffe1`, tree `2f2ef498f2751fcc6a4387aaa97ca3e544e15010`.
   Ruleset 22467045 ACTIVE/no bypass. #210 MERGED via protected squash;
   reviewed head f63a38b9dc89759c20686039d173d3b292377665 had 12/12 checks PASS,
@@ -40,31 +40,33 @@ settings/history/bookmark/session persistence and restoration, existing-profile
 picker and native-window theme control. Hosted Windows smokes passed exact #210;
 physical Windows acceptance pending.
 
-## Active product slice
-Branch `product/preview-profile-management` from exact signed main above. Native Profiles panel adds
-New profile and inactive Rename controls and a bounded ASCII name editor with
-Enter/Escape/Backspace/Ctrl+A. Separate chrome row remains outside the Web viewport.
-No new dependency, engine change, active rename, deletion, or privileged capability.
-Exact catalog revision/page/identity/metadata generation revalidated; existing worker
-create/rename intents serialized, queue-full exact retry, shutdown drains submitted
-work, ordinary target failures preserve active profile and ownership-release failures
-are fatal. Rename no longer creates a missing root. Extend existing profile-cycle
-native smoke to click New profile, enter name, submit, rename exact new identity and
-then switch to it, checking persisted renamed name and clean visible session. Add
-portable missing-root regression and Windows layout/editor/stale-target regressions.
-#211 initial HEAD d9abf5d6f2f5038f7cee143d2575902b3be18b04: Linux portability
-PASS, Windows primary job 145237127039 failed Format before compilation.
-Applied all 29 exact rustfmt hunks in the three changed source files, plus exact
-editor-target submit/cancel binding, conventional select-all, disabling unrelated
-controls while editing, preserving profile selection in short windows, pagination
-for smoke target lookup and associated regressions. Fresh exact-head checks/RC
-required; do not treat initial-head results as verification of corrected head.
+## Integrated profile management — 2026-12-07
+#211 protected squash main `24c163c031334aadd54ba67acc7ae19527895726`, tree
+`70e518e760e1d5adf6556ef71c9519b89312a6f7`, signed VERIFIED, same reviewed tree as
+`2dbcb73ef78146cb72c50f486ed7f709f279aa30`. All 12 checks PASS (CI 47775869330,
+Security 47775869154, CodeQL 47775869131, Dependency Review 47775869127,
+RC 47775869163). Independent main CI 47795837772, Security 47795837708,
+CodeQL 47795837651, RC 47795837601 pending.
+Native New profile and inactive Rename, bounded ASCII editor, exact identity and
+metadata-generation checks, serial worker and shutdown drain, missing-root refusal,
+preserved active session. Hosted profile-cycle smoke passed. No active rename or deletion.
 
-Then activate unmaterialized restored tabs via existing Rarog create_view and exact
-activation/reload lifecycle, preserve committed location on failure; representative
-real-site verification. #149/#204 separate, #203 Clipboard design unmerged, #202 and
-Rarog #352 open. Clipboard remains deny-only. No upstream change authorized. MSRV
-1.85, unsafe_code forbid. Full prerelease security audit, exact integrated CI/security/
-RC/provenance, version/notes, representative browser scenarios and physical Windows
-acceptance mandatory. No release. Actual execution environment Linux/git only,
-no Cargo/rustc/rustfmt or Windows; use existing GitHub Actions.
+## Active product slice
+#212 branch `product/preview-restored-tabs` reconciled with integrated #211 without
+rewriting history. Previous exact head `a859a748e0f6d81f99de623c68280aa3b4aeac0e`: RC 47780378370
+26/26 PASS including native session restore, Security 47780378378, CodeQL
+47780378299, Dependency Review 47780378344, Linux and MSRV PASS; Windows primary
+146500328076 failed Format only (remaining checks skipped). Applied all four exact
+formatter hunks, retaining existing behavior; rerun full candidate gates.
+Lazy View materialization on restored-tab selection/cycle/active-close fallback;
+exact profile/window/tab/activation revalidation, preserved committed locations and
+old selection on creation failure, Reload and dispatch acknowledgement before target
+render. Two-run native session smoke drives actual selection, fallback and cycle.
+No dependency, engine, privilege, workflow or policy change.
+Next verify independent main, exact #212 gates and targeted review, then protected
+squash and independent main verification; representative real-site verification next.
+Z4 OPEN, Clipboard deny-only, #149/#204 separate, #203 design unmerged,
+#202 and Rarog #352 open. No upstream change authorized. MSRV 1.85, unsafe_code forbid.
+Full prerelease audit, exact integrated CI/security/RC/provenance, release notes,
+representative browsing scenarios and physical Windows acceptance mandatory. No release.
+Use existing hosted GitHub Actions; physical Windows unavailable.
