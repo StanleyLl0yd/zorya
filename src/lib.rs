@@ -201,6 +201,24 @@ pub fn run_native_http_navigation_smoke() -> Result<(), Box<dyn std::error::Erro
     platform::run(platform::RunMode::ExitAfterRealHttpNavigation)
 }
 
+fn public_document_smoke_location(case: &str) -> std::io::Result<&'static str> {
+    match case {
+        "example" => Ok("https://example.com/"),
+        "iana" => Ok("https://www.iana.org/domains/reserved"),
+        "rfc" => Ok("https://www.rfc-editor.org/rfc/rfc9110.html"),
+        _ => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "unsupported public document smoke case",
+        )),
+    }
+}
+
+#[doc(hidden)]
+pub fn run_native_public_document_smoke(case: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let location = validate_startup_location(public_document_smoke_location(case)?)?;
+    platform::run_with_location(platform::RunMode::ExitAfterPublicDocument, Some(location))
+}
+
 #[doc(hidden)]
 pub fn run_native_address_navigation_smoke() -> Result<(), Box<dyn std::error::Error>> {
     platform::run(platform::RunMode::ExitAfterAddressNavigation)
@@ -266,6 +284,18 @@ mod startup_location_tests {
             "https://[invalid]",
         ] {
             assert!(validate_startup_location(input).is_err());
+        }
+    }
+
+    #[test]
+    fn public_document_smoke_accepts_only_fixed_canonical_https_cases() {
+        for case in ["example", "iana", "rfc"] {
+            let location = public_document_smoke_location(case).unwrap();
+            assert!(location.starts_with("https://"));
+            assert_eq!(validate_startup_location(location).unwrap(), location);
+        }
+        for case in ["", "https://example.com/", "EXAMPLE", "../example"] {
+            assert!(public_document_smoke_location(case).is_err());
         }
     }
 
