@@ -4968,8 +4968,14 @@ impl NativeShell {
             return Err("address smoke failed closed URL rejection".into());
         }
         self.edit_address_key(AddressKey::SelectAll)?;
-        if !self.insert_address_text(&location)? {
+        if !self.insert_address_text(&format!("x{location}"))? {
             return Err("address smoke could not enter the fixture URL".into());
+        }
+        self.edit_address_key(AddressKey::Home)?;
+        self.edit_address_key(AddressKey::SelectRight)?;
+        self.edit_address_key(AddressKey::Delete)?;
+        if self.current_address_edit() != Some(location.as_str()) {
+            return Err("address smoke did not remove the selected prefix".into());
         }
         self.startup_navigation = Some(
             self.submit_address_navigation()?
@@ -5043,14 +5049,24 @@ impl NativeShell {
             self.redraw_chrome();
             return Ok(());
         }
-        if control
-            && !alt
-            && !super_key
-            && !shift
-            && !event.repeat
-            && matches!(&event.logical_key, Key::Character(character) if character.as_str().eq_ignore_ascii_case("l"))
-        {
-            return self.focus_address_bar();
+        if !super_key && !shift && !event.repeat {
+            let focus = match &event.logical_key {
+                Key::Named(NamedKey::F6) => !control && !alt,
+                Key::Character(character) => {
+                    (control && !alt && character.as_str().eq_ignore_ascii_case("l"))
+                        || (alt && !control && character.as_str().eq_ignore_ascii_case("d"))
+                }
+                _ => false,
+            };
+            if focus {
+                return self.focus_address_bar();
+            }
+            if !control && !alt && event.logical_key == Key::Named(NamedKey::F5) {
+                return match self.current_reload_action() {
+                    Some(action) => self.queue_chrome_action(event_loop, action),
+                    None => Ok(()),
+                };
+            }
         }
         if self.current_address_edit().is_some() {
             if control
@@ -5068,13 +5084,33 @@ impl NativeShell {
                     }
                     Key::Named(NamedKey::Escape) => return self.cancel_address_edit(),
                     Key::Named(NamedKey::ArrowLeft) => {
-                        return self.edit_address_key(AddressKey::Left);
+                        return self.edit_address_key(if shift {
+                            AddressKey::SelectLeft
+                        } else {
+                            AddressKey::Left
+                        });
                     }
                     Key::Named(NamedKey::ArrowRight) => {
-                        return self.edit_address_key(AddressKey::Right);
+                        return self.edit_address_key(if shift {
+                            AddressKey::SelectRight
+                        } else {
+                            AddressKey::Right
+                        });
                     }
-                    Key::Named(NamedKey::Home) => return self.edit_address_key(AddressKey::Home),
-                    Key::Named(NamedKey::End) => return self.edit_address_key(AddressKey::End),
+                    Key::Named(NamedKey::Home) => {
+                        return self.edit_address_key(if shift {
+                            AddressKey::SelectHome
+                        } else {
+                            AddressKey::Home
+                        });
+                    }
+                    Key::Named(NamedKey::End) => {
+                        return self.edit_address_key(if shift {
+                            AddressKey::SelectEnd
+                        } else {
+                            AddressKey::End
+                        });
+                    }
                     Key::Named(NamedKey::Backspace) => {
                         return self.edit_address_key(AddressKey::Backspace);
                     }
