@@ -82,12 +82,15 @@ RFC 9110 FAIL (UnsupportedEncoding). Pinned Rarog embedder.rs requires explicit
 HTTP charset=utf-8; exact RFC header not captured. #215 tracks engine-owned gap;
 no upstream modification or Zorya workaround. Preserve negative observation and
 nonrequired red diagnostic; never waive mandatory gates.
-#214 independently recovers failed ordinary startup via existing native chrome.
-Original RC, Security, CodeQL, Dependency Review, Linux/MSRV PASS; Windows primary
-146629034460 failed Format only. Exact formatter correction 5cf702e2062fd4e7388c86057361a98894650a0b,
-new CI 47820851266, Security 47820851063, CodeQL 47820851340,
-Dependency Review 47820851344, RC 47820851150 pending verification.
-Reconcile both branches after first protected integration without history rewriting. Independent main verification and exact candidate gates before integration.
+#214 protected squash main `769c853de8c4116078c21d5bf8525a34cac8cd90`, tree
+`a8401b6069a2eadf15086bb123d8ad5605cc3a34`, signed VERIFIED, same reviewed tree as
+`5cf702e2062fd4e7388c86057361a98894650a0b`. All 12 checks PASS (CI 47820851266,
+Security 47820851063, CodeQL 47820851340, Dependency Review 47820851344,
+RC 47820851150 26/26). Ordinary startup document failure keeps the browser alive,
+preserves the committed page and allows retry; native address recovery smoke PASS.
+#213 reconciled with integrated #214 preserving both failure paths, native recovery
+and public observation semantics. Require independent main and fresh exact candidate
+verification before protected integration.
 Z4 OPEN, Clipboard deny-only, #149/#204 separate, #203 design unmerged,
 #202 and Rarog #352 open. MSRV 1.85, unsafe_code forbid. Full prerelease security
 audit, physical Windows acceptance, exact integrated CI/security/RC/provenance
