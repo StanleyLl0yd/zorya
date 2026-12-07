@@ -15,7 +15,8 @@ use crate::engine::{
     Viewport,
 };
 use crate::{
-    BrowserApp, BrowserCommand, BrowserCommandEffect, BrowserNavigationCommit, BrowserWindowId,
+    ActiveTabCloseHandoff, BrowserApp, BrowserCommand, BrowserCommandEffect, BrowserNavigationCommit,
+    BrowserWindowId,
     ColorSchemePreference, NavigationId, NavigationStart, PreparedProfile, PresentationFramePermit,
     PresentationGeneration, PresentationHandoffError, ProfileBookmarkToggleOutcome,
     ProfileBookmarksSavePolicy, ProfileBookmarksSaveScheduler, ProfileBookmarksSaveUrgency,
@@ -589,8 +590,34 @@ struct PendingProfileLockRelease {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PendingNativeTabCreate {
     target: AsyncTarget,
-    navigation: NavigationId,
-    activate_after_create: bool,
+    kind: NativeTabCreateKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NativeTabCreateKind {
+    New {
+        navigation: NavigationId,
+        activate_after_create: bool,
+    },
+    Restored {
+        profile: ProfileId,
+        action: RestoredTabAction,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RestoredTabAction {
+    Activate(TabActivationStart),
+    CloseFallback(ActiveTabCloseHandoff),
+}
+
+impl RestoredTabAction {
+    fn activation(self) -> TabActivationStart {
+        match self {
+            Self::Activate(start) => start,
+            Self::CloseFallback(close) => close.activation(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -718,6 +745,7 @@ struct NativeShell {
     library_smoke_stage: Option<LibrarySmokeStage>,
     initial_navigation: Option<NavigationId>,
     restored_reload_pending: bool,
+    session_restore_smoke_targets: Option<(TabId, TabId, TabId)>,
     pending_navigation_cancel: Option<WorkerNavigationTarget>,
     pending_navigation_dispatch: Option<WorkerNavigationTarget>,
     startup_location: Option<String>,
@@ -815,6 +843,7 @@ impl NativeShell {
             library_smoke_stage: None,
             initial_navigation: Some(initial_navigation),
             restored_reload_pending: false,
+            session_restore_smoke_targets: None,
             pending_navigation_cancel: None,
             pending_navigation_dispatch: None,
             startup_location,
@@ -1230,6 +1259,51 @@ impl NativeShell {
         if self.run_mode != RunMode::ExitAfterSessionRestorePersistence {
             return Err("session-restore persistence smoke started outside its run mode".into());
         }
+        if let Some((original, first, fallback)) = self.session_restore_smoke_targets {
+            let window = self
+                .browser
+                .window(self.browser_window)
+                .ok_or_else(|| "session smoke lost native window".to_string())?;
+            if self.pending_view_close.is_some()
+                || window
+                    .active_tab()
+                    .is_some_and(|tab| tab.navigation().is_loading())
+                || self.presented_chrome.as_ref().is_some_and(|frame| frame.loading)
+            {
+                return Ok(());
+            }
+            let active = window.active_tab_id();
+            if active != Some(self.tab)
+                || self.presentation.content() != WebContentPresentation::Tab(self.tab)
+            {
+                return Err("restored-tab smoke lost the exact presentation".into());
+            }
+            if self.tab == first {
+                if !self.materialized_tabs.contains(&first)
+                    || self.materialized_tabs.contains(&fallback)
+                {
+                    return Err("restored-tab smoke materialized unexpected Views".into());
+                }
+                return self.click_library_smoke_button(event_loop, ChromeAction::CloseTab);
+            }
+            if self.tab == fallback {
+                if window.tab(first).is_some()
+                    || self.materialized_tabs.contains(&first)
+                    || !self.materialized_tabs.contains(&fallback)
+                {
+                    return Err("restored close fallback did not retire the exact source".into());
+                }
+                return self.click_library_smoke_button(event_loop, ChromeAction::PreviousTab);
+            }
+            if self.tab != original
+                || window.tab(first).is_some()
+                || !self.materialized_tabs.contains(&fallback)
+            {
+                return Err("restored-tab smoke did not cycle back to the original tab".into());
+            }
+            self.shutdown(event_loop);
+            return Ok(());
+        }
         let profile = self.active_profile_id()?;
         let persisted_markers = self
             .profile_runtime
@@ -1247,6 +1321,21 @@ impl NativeShell {
 
         match persisted_markers.as_slice() {
             [] => {
+                for _ in 0..2 {
+                    let tab = self
+                        .browser
+                        .create_tab(self.browser_window)
+                        .map_err(|error| error.to_string())?;
+                    let navigation = self
+                        .browser
+                        .begin_navigation(self.browser_window, tab, START_LOCATION)
+                        .map_err(|error| error.to_string())?
+                        .intent()
+                        .id();
+                    self.browser
+                        .commit_navigation(self.browser_window, tab, navigation, START_LOCATION)
+                        .map_err(|error| error.to_string())?;
+                }
                 let browser_window = self.browser.create_window().map_err(|error| {
                     format!("failed to create session smoke browser window: {error}")
                 })?;
@@ -1331,6 +1420,20 @@ impl NativeShell {
                             .into(),
                     );
                 }
+                let restored_tabs = self
+                    .browser
+                    .window(self.browser_window)
+                    .ok_or_else(|| "session smoke lost native window".to_string())?
+                    .tabs()
+                    .iter()
+                    .filter(|tab| !self.materialized_tabs.contains(&tab.id()))
+                    .map(|tab| tab.id())
+                    .collect::<Vec<_>>();
+                let [first, fallback] = restored_tabs.as_slice() else {
+                    return Err("session smoke expected two lazy native tabs".into());
+                };
+                self.session_restore_smoke_targets = Some((self.tab, *first, *fallback));
+                return self.click_library_smoke_button(event_loop, ChromeAction::SelectTab(*first));
             }
             _ => {
                 return Err(
@@ -3215,7 +3318,6 @@ impl NativeShell {
             self.active_profile_id()?,
             permit.generation(),
             self.address_cursor,
-            &self.materialized_tabs,
             &self.library_chrome()?,
         )
         .filter(|frame| frame.tab == permit.tab())
@@ -3251,7 +3353,10 @@ impl NativeShell {
     }
 
     fn dispatch_pending_target_frame(&mut self) -> Result<(), String> {
-        if self.pending_frame.is_pending() || self.pending_surface.is_pending() {
+        if self.pending_frame.is_pending()
+            || self.pending_surface.is_pending()
+            || self.pending_navigation_dispatch.is_some()
+        {
             return Ok(());
         }
         let Some(permit) = self.pending_target_permit.take() else {
@@ -3307,21 +3412,57 @@ impl NativeShell {
             && self.window.as_ref().and_then(|window| window.is_visible()) == Some(false)
     }
 
-    fn begin_native_tab_activation(&mut self, start: TabActivationStart) -> Result<(), String> {
+    fn start_restored_tab_create(&mut self, action: RestoredTabAction) -> Result<(), String> {
+        let start = action.activation();
         let intent = start.intent();
-        if !self.materialized_tabs.contains(&intent.to()) {
-            if start.superseded().is_some() {
-                return Err(
-                    "unmaterialized tab activation superseded an existing native handoff".into(),
-                );
-            }
+        if start.superseded().is_some()
+            || self.pending_tab_create.is_some()
+            || self.presentation.pending_activation().is_some()
+            || self.pending_frame.is_pending()
+            || self.pending_surface.is_pending()
+            || self.pending_navigation_dispatch.is_some()
+            || self.profile_transition_in_progress()
+            || self.materialized_tabs.contains(&intent.to())
+            || intent.from() != self.tab
+        {
+            return Err("invalid restored-tab materialization state".into());
+        }
+        let profile = self.active_profile_id()?;
+        let target = self
+            .requests
+            .allocate(self.browser_window, intent.to())
+            .map_err(|error| error.to_string())?;
+        let result = self
+            .worker
+            .as_ref()
+            .ok_or_else(|| "render worker is unavailable".to_string())
+            .and_then(|worker| worker.create_view(target));
+        if let Err(error) = result {
             self.browser
                 .cancel_tab_activation(self.browser_window, intent.id())
-                .map_err(|error| {
-                    format!("failed to cancel unmaterialized tab activation: {error}")
-                })?;
-            return Ok(());
+                .map_err(|cancel| format!("failed to cancel restored-tab activation: {cancel}"))?;
+            return Err(error);
         }
+        self.pending_tab_create = Some(PendingNativeTabCreate {
+            target,
+            kind: NativeTabCreateKind::Restored { profile, action },
+        });
+        Ok(())
+    }
+
+    fn begin_native_tab_activation(&mut self, start: TabActivationStart) -> Result<(), String> {
+        if !self.materialized_tabs.contains(&start.intent().to()) {
+            return self.start_restored_tab_create(RestoredTabAction::Activate(start));
+        }
+        self.finish_native_tab_activation(start, false)
+    }
+
+    fn finish_native_tab_activation(
+        &mut self,
+        start: TabActivationStart,
+        reload_restored: bool,
+    ) -> Result<(), String> {
+        let intent = start.intent();
         if intent.from() == intent.to() {
             self.browser
                 .cancel_tab_activation(self.browser_window, intent.id())
@@ -3360,6 +3501,10 @@ impl NativeShell {
         self.tab = committed;
         self.synchronize_session_restore()?;
         self.pending_target_permit = Some(permit);
+        if reload_restored {
+            self.restored_reload_pending = true;
+            self.start_restored_reload_if_ready()?;
+        }
         self.dispatch_pending_target_frame()
     }
 
@@ -3444,8 +3589,10 @@ impl NativeShell {
 
         self.pending_tab_create = Some(PendingNativeTabCreate {
             target,
-            navigation,
-            activate_after_create,
+            kind: NativeTabCreateKind::New {
+                navigation,
+                activate_after_create,
+            },
         });
         Ok(())
     }
@@ -3559,57 +3706,10 @@ impl NativeShell {
                     .close_view(closed)
             }
             TabCloseStart::ActiveWithFallback(close) => {
-                let intent = close.activation().intent();
                 if !self.materialized_tabs.contains(&close.fallback_tab()) {
-                    self.browser
-                        .cancel_tab_activation(self.browser_window, intent.id())
-                        .map_err(|error| {
-                            format!("failed to cancel close fallback without native View: {error}")
-                        })?;
-                    return Ok(());
+                    return self.start_restored_tab_create(RestoredTabAction::CloseFallback(close));
                 }
-                self.presentation
-                    .begin_activation(intent)
-                    .map_err(|error| {
-                        format!("failed to begin close presentation handoff: {error}")
-                    })?;
-                self.enter_native_neutral()?;
-                self.presentation
-                    .confirm_neutral(intent.id())
-                    .map_err(|error| format!("failed to confirm close neutral state: {error}"))?;
-
-                let result = self
-                    .browser
-                    .commit_active_tab_close_after_neutral(
-                        self.browser_window,
-                        close,
-                        &self.presentation,
-                    )
-                    .map_err(|error| format!("failed to commit active tab close: {error}"))?;
-                let committed = result
-                    .active_tab()
-                    .ok_or_else(|| "active close lost its fallback tab".to_string())?;
-                if committed != close.fallback_tab() {
-                    return Err(format!(
-                        "active close committed fallback tab {} instead of {}",
-                        committed.get(),
-                        close.fallback_tab().get()
-                    ));
-                }
-                self.synchronize_session_restore()?;
-
-                self.presentation
-                    .acknowledge_chrome_commit(intent.id(), committed)
-                    .map_err(|error| format!("failed to acknowledge fallback chrome: {error}"))?;
-                let permit = self
-                    .presentation
-                    .authorize_target_frame(intent.id(), committed)
-                    .map_err(|error| format!("failed to authorize fallback frame: {error}"))?;
-
-                self.tab = committed;
-                self.pending_view_close = Some(close.closing_tab());
-                self.pending_target_permit = Some(permit);
-                self.dispatch_pending_target_frame()
+                self.finish_native_close_fallback(close, false)
             }
             TabCloseStart::ActiveLast(close) => {
                 self.enter_native_neutral()?;
@@ -3629,6 +3729,60 @@ impl NativeShell {
                 Ok(())
             }
         }
+    }
+
+    fn finish_native_close_fallback(
+        &mut self,
+        close: ActiveTabCloseHandoff,
+        reload_restored: bool,
+    ) -> Result<(), String> {
+        let intent = close.activation().intent();
+        self.presentation
+            .begin_activation(intent)
+            .map_err(|error| {
+                format!("failed to begin close presentation handoff: {error}")
+            })?;
+        self.enter_native_neutral()?;
+        self.presentation
+            .confirm_neutral(intent.id())
+            .map_err(|error| format!("failed to confirm close neutral state: {error}"))?;
+
+        let result = self
+            .browser
+            .commit_active_tab_close_after_neutral(
+                self.browser_window,
+                close,
+                &self.presentation,
+            )
+            .map_err(|error| format!("failed to commit active tab close: {error}"))?;
+        let committed = result
+            .active_tab()
+            .ok_or_else(|| "active close lost its fallback tab".to_string())?;
+        if committed != close.fallback_tab() {
+            return Err(format!(
+                "active close committed fallback tab {} instead of {}",
+                committed.get(),
+                close.fallback_tab().get()
+            ));
+        }
+        self.synchronize_session_restore()?;
+
+        self.presentation
+            .acknowledge_chrome_commit(intent.id(), committed)
+            .map_err(|error| format!("failed to acknowledge fallback chrome: {error}"))?;
+        let permit = self
+            .presentation
+            .authorize_target_frame(intent.id(), committed)
+            .map_err(|error| format!("failed to authorize fallback frame: {error}"))?;
+
+        self.tab = committed;
+        self.pending_view_close = Some(close.closing_tab());
+        self.pending_target_permit = Some(permit);
+        if reload_restored {
+            self.restored_reload_pending = true;
+            self.start_restored_reload_if_ready()?;
+        }
+        self.dispatch_pending_target_frame()
     }
 
     fn handle_browser_command(&mut self, command: BrowserCommand) -> Result<(), String> {
@@ -3658,18 +3812,6 @@ impl NativeShell {
             BrowserCommand::ReloadOrStop => self.handle_reload_or_stop(),
             BrowserCommand::CycleTab(direction) => {
                 if self.pending_tab_create.is_some() {
-                    return Ok(());
-                }
-                if self
-                    .browser
-                    .window(self.browser_window)
-                    .is_some_and(|window| {
-                        window
-                            .tabs()
-                            .iter()
-                            .any(|tab| !self.materialized_tabs.contains(&tab.id()))
-                    })
-                {
                     return Ok(());
                 }
                 let effect = self
@@ -4200,7 +4342,7 @@ impl NativeShell {
         self.cancel_address_edit()?;
         match action {
             ChromeAction::SelectTab(tab) => {
-                if tab == self.tab || !self.materialized_tabs.contains(&tab) {
+                if tab == self.tab {
                     return Ok(());
                 }
                 let start = self
@@ -4805,14 +4947,53 @@ impl NativeShell {
         self.pending_tab_create = None;
 
         if !self.target_alive(target) {
-            return Ok(());
+            return Err("native View creation completed for a missing tab".into());
         }
 
+        let (navigation, activate_after_create) = match pending.kind {
+            NativeTabCreateKind::New {
+                navigation,
+                activate_after_create,
+            } => (navigation, activate_after_create),
+            NativeTabCreateKind::Restored { profile, action } => {
+                let intent = action.activation().intent();
+                let current = self.browser.window(target.window()).is_some_and(|window| {
+                    window.pending_tab_activation() == Some(intent)
+                        && window.active_tab_id() == Some(intent.from())
+                });
+                if self.active_profile_id()? != profile
+                    || target.window() != self.browser_window
+                    || target.tab() != intent.to()
+                    || self.tab != intent.from()
+                    || !current
+                    || self.materialized_tabs.contains(&target.tab())
+                {
+                    return Err("restored View completion does not match its live owner".into());
+                }
+                if let Err(error) = result {
+                    self.browser
+                        .cancel_tab_activation(self.browser_window, intent.id())
+                        .map_err(|cancel| {
+                            format!("failed to cancel restored-tab activation: {cancel}")
+                        })?;
+                    return Err(error);
+                }
+                self.materialized_tabs.insert(target.tab());
+                return match action {
+                    RestoredTabAction::Activate(start) => {
+                        self.finish_native_tab_activation(start, true)
+                    }
+                    RestoredTabAction::CloseFallback(close) => {
+                        self.finish_native_close_fallback(close, true)
+                    }
+                };
+            }
+        };
         if let Err(error) = result {
             let _ = self.browser.fail_navigation(
                 self.browser_window,
                 target.tab(),
-                pending.navigation,
+                navigation,
                 &error,
             );
             let _ = self.browser.close_tab(self.browser_window, target.tab());
@@ -4824,7 +5005,7 @@ impl NativeShell {
             .commit_navigation(
                 self.browser_window,
                 target.tab(),
-                pending.navigation,
+                navigation,
                 START_LOCATION,
             )
             .map_err(|error| format!("failed to commit new-tab navigation: {error}"))?;
@@ -4833,7 +5014,7 @@ impl NativeShell {
         self.materialized_tabs.insert(target.tab());
         self.synchronize_session_restore()?;
 
-        if pending.activate_after_create {
+        if activate_after_create {
             let start = self
                 .browser
                 .begin_tab_activation(self.browser_window, target.tab())
@@ -4921,6 +5102,8 @@ impl NativeShell {
                         {
                             if let Err(error) = self.leave_native_neutral() {
                                 self.fail(event_loop, error);
+                            } else if self.run_mode == RunMode::ExitAfterSessionRestorePersistence {
+                                self.redraw_chrome();
                             }
                         }
                     }

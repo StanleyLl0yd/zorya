@@ -68,3 +68,17 @@ Rarog #352 open. Clipboard remains deny-only. No upstream change authorized. MSR
 RC/provenance, version/notes, representative browser scenarios and physical Windows
 acceptance mandatory. No release. Actual execution environment Linux/git only,
 no Cargo/rustc/rustfmt or Windows; use existing GitHub Actions.
+
+## Following product slice — 2026-12-07
+Draft branch `product/preview-restored-tabs` derives from #211 corrected HEAD `2dbcb73ef78146cb72c50f486ed7f709f279aa30`.
+#211 prior exact RC 26/26, Linux/MSRV/Security/CodeQL/Dependency Review PASS;
+three remaining formatter hunks corrected; new RC 47775869163, CodeQL 47775869131,
+Dependency Review 47775869127 PASS, CI 47775869330 and Security 47775869154 pending
+at inspection. Keep #211 separate and integrate only after full verification.
+Candidate lazily materializes native-window restored tabs on selection/cycle/active-close
+fallback, checks exact profile/window/tab/activation before committing, preserves persisted
+locations and old active selection on creation failure, replays via Reload, and delays target
+frame until dispatch acknowledgement. Extends two-run native session smoke with two saved
+background tabs, actual selection, lazy close fallback and cycling. No dependencies, engine,
+workflow, privilege or policy changes. All candidate verification pending; reconcile after
+#211 protected squash. Physical Windows acceptance and full prerelease audit remain mandatory.
