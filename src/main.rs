@@ -43,6 +43,17 @@ fn main() -> ExitCode {
         (Some(argument), None) if argument == "--native-bookmark-toggle-remove-smoke" => {
             finish(zorya::run_native_bookmark_toggle_remove_smoke())
         }
+        (Some(argument), Some(case))
+            if argument == "--native-public-document-smoke" && arguments.next().is_none() =>
+        {
+            match case.to_str() {
+                Some(case) => finish(zorya::run_native_public_document_smoke(case)),
+                None => {
+                    eprintln!("zorya: unsupported public document smoke case");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         (Some(argument), Some(location)) if argument == "--open" && arguments.next().is_none() => {
             match location.into_string() {
                 Ok(location) => finish(zorya::run_open(&location)),

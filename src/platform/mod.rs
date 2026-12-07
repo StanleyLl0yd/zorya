@@ -11,6 +11,7 @@ pub(crate) enum RunMode {
     ExitAfterTabClose,
     ExitAfterRapidTabActivation,
     ExitAfterRealHttpNavigation,
+    ExitAfterPublicDocument,
     ExitAfterAddressNavigation,
     ExitAfterProfileCycle,
     ExitAfterColorSchemeCycle,

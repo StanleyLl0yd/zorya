@@ -306,11 +306,31 @@ fn record_profile_navigation_at(
         })
 }
 
+fn public_smoke_data_root(root: Option<OsString>) -> io::Result<OsString> {
+    let root = root
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "public document smoke requires a fresh absolute ZORYA_PUBLIC_SMOKE_ROOT",
+            )
+        })?;
+    std::fs::create_dir(&root)?;
+    Ok(root.into_os_string())
+}
+
 pub(crate) fn run_with_location(
     mode: RunMode,
     location: Option<String>,
 ) -> Result<(), Box<dyn Error>> {
-    let http_smoke_location = if matches!(
+    let http_smoke_location = if mode == RunMode::ExitAfterPublicDocument {
+        Some(
+            location
+                .clone()
+                .ok_or_else(|| io::Error::other("public document smoke has no location"))?,
+        )
+    } else if matches!(
         mode,
         RunMode::ExitAfterRealHttpNavigation | RunMode::ExitAfterAddressNavigation
     ) {
@@ -350,7 +370,14 @@ pub(crate) fn run_with_location(
         .intent()
         .id();
     let proxy = event_loop.create_proxy();
-    let initial_profile_root = profile_root_from_local_app_data(std::env::var_os("LOCALAPPDATA"))?;
+    let local_app_data = if mode == RunMode::ExitAfterPublicDocument {
+        Some(public_smoke_data_root(std::env::var_os(
+            "ZORYA_PUBLIC_SMOKE_ROOT",
+        ))?)
+    } else {
+        std::env::var_os("LOCALAPPDATA")
+    };
+    let initial_profile_root = profile_root_from_local_app_data(local_app_data)?;
     let profiles_root = initial_profile_root
         .parent()
         .expect("default profile root has a Profiles parent")
@@ -382,6 +409,14 @@ pub(crate) fn run_with_location(
 
     if let Some(error) = shell.fatal_error.take() {
         return Err(std::io::Error::other(error).into());
+    }
+    if mode == RunMode::ExitAfterPublicDocument {
+        if !shell.public_smoke_presented {
+            return Err(
+                io::Error::other("public document smoke exited before verification").into(),
+            );
+        }
+        println!("PUBLIC_DOCUMENT_PRESENTED");
     }
 
     Ok(())
@@ -469,6 +504,7 @@ enum WorkerCommand {
 struct PresentedFrame {
     document: Option<EngineCommittedDocumentAuthority>,
     scroll_changed: bool,
+    rendered: bool,
 }
 
 enum FrameOutcome {
@@ -776,6 +812,7 @@ struct NativeShell {
     startup_navigation: Option<NavigationId>,
     http_smoke_committed: bool,
     http_smoke_frame: Option<AsyncTarget>,
+    public_smoke_presented: bool,
     address_smoke_recovered: bool,
     proxy: EventLoopProxy<WorkerEvent>,
     window: Option<Arc<Window>>,
@@ -875,6 +912,7 @@ impl NativeShell {
             startup_navigation: None,
             http_smoke_committed: false,
             http_smoke_frame: None,
+            public_smoke_presented: false,
             address_smoke_recovered: false,
             proxy,
             window: None,
@@ -5171,6 +5209,7 @@ impl NativeShell {
                             && matches!(
                                 self.run_mode,
                                 RunMode::ExitAfterRealHttpNavigation
+                                    | RunMode::ExitAfterPublicDocument
                                     | RunMode::ExitAfterAddressNavigation
                             );
                         if http_smoke {
@@ -5188,10 +5227,16 @@ impl NativeShell {
                                 self.fail(
                                     event_loop,
                                     format!(
-                                        "HTTP smoke committed unexpected response: status {status}, bytes {source_bytes}, location {location}"
+                                        "HTTP smoke committed unexpected response: status {status}, bytes {source_bytes}, expected location matched: {}",
+                                        expected == Some(location.as_str())
                                     ),
                                 );
                                 return;
+                            }
+                            if self.run_mode == RunMode::ExitAfterPublicDocument {
+                                println!(
+                                    "Public document committed: status={status} bytes={source_bytes}"
+                                );
                             }
                         }
                         if target.tab == self.tab {
@@ -5251,6 +5296,10 @@ impl NativeShell {
                         self.clear_navigation_target_if_current(target);
                         if self.startup_navigation == Some(target.navigation) {
                             self.startup_navigation = None;
+                            if self.run_mode == RunMode::ExitAfterPublicDocument {
+                                self.fail(event_loop, message);
+                                return;
+                            }
                             if self.run_mode != RunMode::Interactive
                                 && !(self.run_mode == RunMode::ExitAfterAddressNavigation
                                     && !self.address_smoke_recovered)
@@ -5531,6 +5580,7 @@ impl NativeShell {
                         if matches!(
                             self.run_mode,
                             RunMode::ExitAfterRealHttpNavigation
+                                | RunMode::ExitAfterPublicDocument
                                 | RunMode::ExitAfterAddressNavigation
                         ) {
                             if let Some(stage) = self.library_smoke_stage {
@@ -5551,6 +5601,36 @@ impl NativeShell {
                                     self.fail(event_loop, error);
                                 }
                             } else if self.http_smoke_frame == Some(target) {
+                                if self.run_mode == RunMode::ExitAfterPublicDocument {
+                                    let current_chrome =
+                                        self.presented_chrome.as_ref().is_some_and(|frame| {
+                                            frame.tab == self.tab
+                                                && frame.generation
+                                                    == self.presentation.generation()
+                                                && self.active_profile_id().ok()
+                                                    == Some(frame.profile)
+                                                && frame.layout.width > 0
+                                                && frame.layout.content_height() > 0
+                                                && !frame.editing
+                                                && !frame.loading
+                                                && Some(frame.address.as_str())
+                                                    == self.http_smoke_location.as_deref()
+                                        });
+                                    if !current_chrome
+                                        || info.document.is_none()
+                                        || self.presented_document != info.document
+                                        || !info.rendered
+                                    {
+                                        self.fail(
+                                            event_loop,
+                                            "public document smoke did not verify a fresh committed Web frame and current address",
+                                        );
+                                        return;
+                                    }
+                                    self.public_smoke_presented = true;
+                                    self.shutdown(event_loop);
+                                    return;
+                                }
                                 if self.run_mode == RunMode::ExitAfterAddressNavigation
                                     && !self.presented_chrome.as_ref().is_some_and(|frame| {
                                         !frame.editing
@@ -6731,6 +6811,7 @@ impl RenderWorker {
         let info = PresentedFrame {
             document,
             scroll_changed,
+            rendered: false,
         };
         let origin = if let Some(source) = source {
             source.origin().ascii_serialization()
@@ -6799,7 +6880,7 @@ impl RenderWorker {
         viewport: Viewport,
         chrome: &ChromeFrame,
         origin: &str,
-        info: PresentedFrame,
+        mut info: PresentedFrame,
     ) -> Result<FrameOutcome, String> {
         let cancellation = self.cancellation.clone();
         let presentation = {
@@ -6831,6 +6912,7 @@ impl RenderWorker {
                 self.engine
                     .complete_frame(request)
                     .map_err(|error| format!("failed to complete Rarog frame request: {error}"))?;
+                info.rendered = true;
                 Ok(FrameOutcome::Presented(info))
             }
             Err(error) => {
@@ -7326,6 +7408,39 @@ mod tests {
 
         let empty = profile_root_from_local_app_data(Some(OsString::new())).unwrap_err();
         assert_eq!(empty.kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn public_document_smoke_requires_a_new_absolute_data_root() {
+        for input in [
+            None,
+            Some(OsString::new()),
+            Some(OsString::from("relative")),
+        ] {
+            assert_eq!(
+                public_smoke_data_root(input).unwrap_err().kind(),
+                io::ErrorKind::InvalidInput
+            );
+        }
+
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "zorya-public-root-test-{}-{timestamp}",
+            std::process::id()
+        ));
+        let input = Some(root.as_os_str().to_owned());
+        assert_eq!(
+            PathBuf::from(public_smoke_data_root(input.clone()).unwrap()),
+            root
+        );
+        assert_eq!(
+            public_smoke_data_root(input).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        std::fs::remove_dir(root).unwrap();
     }
 
     #[test]

@@ -46,27 +46,53 @@ physical Windows acceptance pending.
 `2dbcb73ef78146cb72c50f486ed7f709f279aa30`. All 12 checks PASS (CI 47775869330,
 Security 47775869154, CodeQL 47775869131, Dependency Review 47775869127,
 RC 47775869163). Independent main CI 47795837772, Security 47795837708,
-CodeQL 47795837651, RC 47795837601 pending.
+CodeQL 47795837651, RC 47795837601 all PASS.
 Native New profile and inactive Rename, bounded ASCII editor, exact identity and
 metadata-generation checks, serial worker and shutdown drain, missing-root refusal,
 preserved active session. Hosted profile-cycle smoke passed. No active rename or deletion.
 
+## Integrated restored tabs — 2026-12-07
+#212 protected squash main `5a88a51736f5e6541924ce8b254f1141f9c4c6ca`, tree `d0295553b846084dab8baa279f2b8172a29a8faa`, signed VERIFIED, same reviewed
+tree as d743ddb165974220c42989902e322f56c2ed0c87. All 12 checks PASS (CI
+47796065068, Security 47796064854, CodeQL 47796065025, Dependency Review
+47796065313, RC 47796064997 26/26). Independent main CI 47813274210,
+Security 47813274147, RC 47813274246, CodeQL 47813274314 all PASS.
+Lazy restored-tab selection/cycle/active-close fallback via existing exact worker,
+preserving committed session on failure. Two-run native session smoke passed.
+
 ## Active product slice
-#212 branch `product/preview-restored-tabs` reconciled with integrated #211 without
-rewriting history. Previous exact head `a859a748e0f6d81f99de623c68280aa3b4aeac0e`: RC 47780378370
-26/26 PASS including native session restore, Security 47780378378, CodeQL
-47780378299, Dependency Review 47780378344, Linux and MSRV PASS; Windows primary
-146500328076 failed Format only (remaining checks skipped). Applied all four exact
-formatter hunks, retaining existing behavior; rerun full candidate gates.
-Lazy View materialization on restored-tab selection/cycle/active-close fallback;
-exact profile/window/tab/activation revalidation, preserved committed locations and
-old selection on creation failure, Reload and dispatch acknowledgement before target
-render. Two-run native session smoke drives actual selection, fallback and cycle.
-No dependency, engine, privilege, workflow or policy change.
-Next verify independent main, exact #212 gates and targeted review, then protected
-squash and independent main verification; representative real-site verification next.
+Branch `product/public-document-compatibility` adds a fixed public HTTPS document
+diagnostic with isolated fresh profile root, exact startup commit/status/source bytes,
+current chrome/remote document and fresh frame verification, and bounded per-case
+process time. Three initial cases: Example Domain, IANA reserved domains, RFC 9110.
+Separate same-repository PR/manual workflow; no changes to deterministic gates.
+No ordinary browser network behavior, dependency, lock, Rarog or privilege changes.
+No pixel accuracy, general compatibility, script, subresource or interaction claim.
+First exact head 7c5628231387d115ae7e56e4b5396ba3f0f5f9a2: RC, Security, CodeQL,
+Dependency Review, Linux/MSRV PASS; Windows primary 146617440265 Format FAIL only.
+Public compatibility 47814363682 job 146612618819: Example Domain PASS (HTTP 200,
+577 bytes), IANA PASS (HTTP 200, 8425 bytes), RFC 9110 FAIL (generic startup navigation
+failure). Apply all three exact formatter hunks and report safe typed Fetch or document
+navigation failure categories in the explicit diagnostic, never raw response or URL data.
+Exact head 10f00b0bd8c6cf0a98b5ea1aee07e006e992d49a: 12/12 deterministic
+checks PASS (CI 47818810518, Security 47818810573, CodeQL 47818810446,
+Dependency Review 47818810368, RC 47818810348). Public observation 47818810643,
+job 146627718829: Example Domain PASS (200/577 bytes), IANA PASS (200/8425 bytes),
+RFC 9110 FAIL (UnsupportedEncoding). Pinned Rarog embedder.rs requires explicit
+HTTP charset=utf-8; exact RFC header not captured. #215 tracks engine-owned gap;
+no upstream modification or Zorya workaround. Preserve negative observation and
+nonrequired red diagnostic; never waive mandatory gates.
+#214 protected squash main `769c853de8c4116078c21d5bf8525a34cac8cd90`, tree
+`a8401b6069a2eadf15086bb123d8ad5605cc3a34`, signed VERIFIED, same reviewed tree as
+`5cf702e2062fd4e7388c86057361a98894650a0b`. All 12 checks PASS (CI 47820851266,
+Security 47820851063, CodeQL 47820851340, Dependency Review 47820851344,
+RC 47820851150 26/26). Ordinary startup document failure keeps the browser alive,
+preserves the committed page and allows retry; native address recovery smoke PASS.
+#213 reconciled with integrated #214 preserving both failure paths, native recovery
+and public observation semantics. Require independent main and fresh exact candidate
+verification before protected integration.
 Z4 OPEN, Clipboard deny-only, #149/#204 separate, #203 design unmerged,
-#202 and Rarog #352 open. No upstream change authorized. MSRV 1.85, unsafe_code forbid.
-Full prerelease audit, exact integrated CI/security/RC/provenance, release notes,
-representative browsing scenarios and physical Windows acceptance mandatory. No release.
-Use existing hosted GitHub Actions; physical Windows unavailable.
+#202 and Rarog #352 open. MSRV 1.85, unsafe_code forbid. Full prerelease security
+audit, physical Windows acceptance, exact integrated CI/security/RC/provenance
+and truthful release notes mandatory. No release. Existing hosted GitHub Actions
+available; local Linux/git only, no Rust compiler/formatter or native Windows.

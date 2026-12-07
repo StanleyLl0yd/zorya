@@ -22,7 +22,7 @@ This package is an experimental Windows build of Zorya, a desktop browser powere
 
 ## Known limitations
 
-- The next development candidate has basic browser-owned address entry, tab strip and navigation controls. Full editing, accessibility, clipboard, IME, tab reorder and activation of unmaterialized restored tabs remain unavailable; the historical 0.1.0 ZIP has no visual chrome.
+- The next development candidate has basic browser-owned address entry, tab strip and navigation controls. Full editing, accessibility, clipboard, IME and tab reorder remain unavailable; the historical 0.1.0 ZIP has no visual chrome.
 - Vertical wheel scrolling of committed HTTP(S) documents is available in the next candidate through Rarog's root-scroll API. Nested scrolling, horizontal scrolling and Web-content keyboard, pointer and IME events remain unavailable.
 - Page-title observation is not wired yet, so current committed-page bookmarks use an empty title.
 - Full GPU device-loss recovery is not available yet pending a stable Rarog recovery contract.
@@ -62,7 +62,11 @@ Expected output for the current package version:
 
     Zorya 0.1.0
 
+The integrated next candidate also materializes restored background tabs on selection or active-tab close fallback, replaying the committed location through Rarog on demand.
+
 ## Verification
+
+The separate Public document compatibility workflow exercises fixed public HTTPS pages (Example Domain, IANA reserved domains and RFC 9110) through the same startup navigation and native frame path. Each case uses a newly created isolated profile directory and a 90-second process deadline. Direct developer invocations require a fresh absolute `ZORYA_PUBLIC_SMOKE_ROOT` with an existing parent directory; existing roots are refused, normal profiles are never selected, and scratch data is retained for diagnosis. A successful case requires the exact expected committed location, HTTP 200, a nonempty source, current address presentation, remote document authority and a fresh Rarog frame. It does not certify pixel accuracy, resources, links, forms, scripts or general site compatibility. External failures are reported separately from the deterministic mandatory CI gates. Hosted Windows observations at Rarog revision `55da9d3478cb260614e8788573d4fb4e60b9f592`: Example Domain and IANA reserved domains committed and presented; RFC 9110 was rejected with `UnsupportedEncoding` (see [#215](https://github.com/StanleyLl0yd/zorya/issues/215)). The pinned engine requires HTML responses to explicitly declare `charset=utf-8` in the HTTP Content-Type; other or absent charset declarations are not yet supported. The exact RFC response header was not captured. The diagnostic remains failing for this observed case until compatibility is demonstrated; this is not a deterministic CI failure or a claim of general browsing support. This diagnostic is not enabled during ordinary browser startup. It runs on its introducing workflow/script PR changes and can be dispatched explicitly after integration.
 
 The release candidate is built with Cargo's release profile and must pass:
 

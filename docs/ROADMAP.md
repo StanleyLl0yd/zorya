@@ -18,10 +18,14 @@ experimental Windows 10/11 browsing workflow within a declared supported scope:
   Windows license inventory, verify protected main and full release-candidate gates.
 - Real document navigation: explicit launch URL, visible editable address bar, visible tab strip,
   usable new/select/close tabs, back/forward/reload/stop, loading/error state.
-- Connect existing profile/session/history/bookmark functionality to native user controls. Candidate: bounded paged History/Bookmarks access, HTTP(S) reopening and a committed-page Save/Remove button; following candidate adds a paged existing-profile picker and visible native-window theme control. The next candidate connects create and inactive rename to native controls and existing worker intents; active rename/delete and broader library management remain.
+- Native profile/session/history/bookmark functionality is integrated: paged History/Bookmarks, HTTP(S) reopening, committed-page Save/Remove, profile picker, theme, creation and inactive rename, and lazy restored-tab materialization on selection or active-tab close fallback. Active rename/delete and broader library management remain.
 - Use only reviewed Rarog interfaces for real Web input, links, scrolling, forms and resources. The current slice wires vertical root scrolling through the pinned public View contract; nested scrolling and general input remain separate.
   Unsupported engine-dependent operations remain explicitly unavailable. Verify actual supported
-  behavior with native fixtures and representative Web scenarios.
+  behavior with native fixtures and representative Web scenarios. The separate public-document
+  candidate measures exact HTTPS navigation commits and fresh native frame presentation for a
+  fixed initial site set, not pixel or interaction compatibility. Example Domain and IANA reserved
+  domains passed; RFC 9110 failed with the engine's UnsupportedEncoding category (#215).
+  Keep this observed limitation explicit; no browser-side encoding or header workaround.
 - Release only from a green exact main, with the established provenance, digest, license,
   attestation and packaging gates, accurate limitations and Windows verification.
 

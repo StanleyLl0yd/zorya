@@ -28,3 +28,17 @@ fn rejects_extra_startup_arguments() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("unsupported command-line arguments"));
 }
+
+#[test]
+fn rejects_unlisted_public_document_smoke_cases_before_native_startup() {
+    for case in ["https://example.com/", "unknown"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_zorya"))
+            .args(["--native-public-document-smoke", case])
+            .output()
+            .expect("run Zorya with invalid public document case");
+        assert!(!output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("unsupported public document smoke case"));
+        assert!(!stderr.contains(case));
+    }
+}
