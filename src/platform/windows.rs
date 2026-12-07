@@ -5592,18 +5592,20 @@ impl NativeShell {
                                 && !self.http_smoke_committed
                                 && self.startup_navigation.is_none()
                             {
-                                let failed_startup = self
-                                    .browser
-                                    .window(self.browser_window)
-                                    .and_then(|window| window.active_tab())
-                                    .is_some_and(|tab| {
-                                        tab.navigation().current_entry().is_some_and(|entry| {
-                                            entry.location() == START_LOCATION
-                                        }) && tab.navigation().last_failure().is_some_and(|failure| {
-                                            Some(failure.requested_location())
-                                                == self.http_smoke_location.as_deref()
-                                        })
-                                    });
+                                let failed_startup =
+                                    self.browser
+                                        .window(self.browser_window)
+                                        .and_then(|window| window.active_tab())
+                                        .is_some_and(|tab| {
+                                            tab.navigation().current_entry().is_some_and(|entry| {
+                                                entry.location() == START_LOCATION
+                                            }) && tab.navigation().last_failure().is_some_and(
+                                                |failure| {
+                                                    Some(failure.requested_location())
+                                                        == self.http_smoke_location.as_deref()
+                                                },
+                                            )
+                                        });
                                 if !failed_startup
                                     || self.presented_document.is_some()
                                     || !self.presented_chrome.as_ref().is_some_and(|frame| {
