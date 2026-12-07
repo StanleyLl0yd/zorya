@@ -74,9 +74,20 @@ Public compatibility 47814363682 job 146612618819: Example Domain PASS (HTTP 200
 577 bytes), IANA PASS (HTTP 200, 8425 bytes), RFC 9110 FAIL (generic startup navigation
 failure). Apply all three exact formatter hunks and report safe typed Fetch or document
 navigation failure categories in the explicit diagnostic, never raw response or URL data.
-Fresh exact checks and RFC diagnosis pending.
-Next diagnose observed failures; distinguish external, engine, transport and product
-defects. Independent main verification and exact candidate gates before integration.
+Exact head 10f00b0bd8c6cf0a98b5ea1aee07e006e992d49a: 12/12 deterministic
+checks PASS (CI 47818810518, Security 47818810573, CodeQL 47818810446,
+Dependency Review 47818810368, RC 47818810348). Public observation 47818810643,
+job 146627718829: Example Domain PASS (200/577 bytes), IANA PASS (200/8425 bytes),
+RFC 9110 FAIL (UnsupportedEncoding). Pinned Rarog embedder.rs requires explicit
+HTTP charset=utf-8; exact RFC header not captured. #215 tracks engine-owned gap;
+no upstream modification or Zorya workaround. Preserve negative observation and
+nonrequired red diagnostic; never waive mandatory gates.
+#214 independently recovers failed ordinary startup via existing native chrome.
+Original RC, Security, CodeQL, Dependency Review, Linux/MSRV PASS; Windows primary
+146629034460 failed Format only. Exact formatter correction 5cf702e2062fd4e7388c86057361a98894650a0b,
+new CI 47820851266, Security 47820851063, CodeQL 47820851340,
+Dependency Review 47820851344, RC 47820851150 pending verification.
+Reconcile both branches after first protected integration without history rewriting. Independent main verification and exact candidate gates before integration.
 Z4 OPEN, Clipboard deny-only, #149/#204 separate, #203 design unmerged,
 #202 and Rarog #352 open. MSRV 1.85, unsafe_code forbid. Full prerelease security
 audit, physical Windows acceptance, exact integrated CI/security/RC/provenance

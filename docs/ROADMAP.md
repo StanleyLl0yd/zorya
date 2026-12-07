@@ -23,7 +23,9 @@ experimental Windows 10/11 browsing workflow within a declared supported scope:
   Unsupported engine-dependent operations remain explicitly unavailable. Verify actual supported
   behavior with native fixtures and representative Web scenarios. The separate public-document
   candidate measures exact HTTPS navigation commits and fresh native frame presentation for a
-  fixed initial site set, not pixel or interaction compatibility.
+  fixed initial site set, not pixel or interaction compatibility. Example Domain and IANA reserved
+  domains passed; RFC 9110 failed with the engine's UnsupportedEncoding category (#215).
+  Keep this observed limitation explicit; no browser-side encoding or header workaround.
 - Release only from a green exact main, with the established provenance, digest, license,
   attestation and packaging gates, accurate limitations and Windows verification.
 
