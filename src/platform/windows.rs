@@ -16,8 +16,8 @@ use crate::engine::{
 };
 use crate::{
     ActiveTabCloseHandoff, BrowserApp, BrowserCommand, BrowserCommandEffect, BrowserNavigationCommit,
-    BrowserWindowId,
-    ColorSchemePreference, NavigationId, NavigationStart, PreparedProfile, PresentationFramePermit,
+    BrowserWindowId, ColorSchemePreference, NavigationId, NavigationStart, PreparedProfile,
+    PresentationFramePermit,
     PresentationGeneration, PresentationHandoffError, ProfileBookmarkToggleOutcome,
     ProfileBookmarksSavePolicy, ProfileBookmarksSaveScheduler, ProfileBookmarksSaveUrgency,
     ProfileCatalogCreateError, ProfileCatalogCreateIntent, ProfileCatalogDiscoverIntent,
@@ -1273,8 +1273,18 @@ impl NativeShell {
                 return Ok(());
             }
             let active = window.active_tab_id();
+            let restored_location_matches = window.active_tab().is_some_and(|tab| {
+                tab.navigation().display_location() == Some(START_LOCATION)
+                    && tab.navigation().last_failure().is_none()
+                    && tab.navigation().history().len() == 1
+            });
+            let chrome_matches = self.presented_chrome.as_ref().is_some_and(|frame| {
+                frame.tab == self.tab && frame.address == START_LOCATION && !frame.failed
+            });
             if active != Some(self.tab)
                 || self.presentation.content() != WebContentPresentation::Tab(self.tab)
+                || !restored_location_matches
+                || !chrome_matches
             {
                 return Err("restored-tab smoke lost the exact presentation".into());
             }
@@ -1433,7 +1443,8 @@ impl NativeShell {
                     return Err("session smoke expected two lazy native tabs".into());
                 };
                 self.session_restore_smoke_targets = Some((self.tab, *first, *fallback));
-                return self.click_library_smoke_button(event_loop, ChromeAction::SelectTab(*first));
+                return self
+                    .click_library_smoke_button(event_loop, ChromeAction::SelectTab(*first));
             }
             _ => {
                 return Err(
@@ -3427,6 +3438,16 @@ impl NativeShell {
         {
             return Err("invalid restored-tab materialization state".into());
         }
+        let current = self.browser.window(self.browser_window).is_some_and(|window| {
+            window.pending_tab_activation() == Some(intent)
+                && window.active_tab_id() == Some(intent.from())
+                && window
+                    .tab(intent.to())
+                    .is_some_and(|tab| tab.navigation().current_entry().is_some())
+        });
+        if !current {
+            return Err("restored-tab materialization has no exact saved location".into());
+        }
         let profile = self.active_profile_id()?;
         let target = self
             .requests
@@ -3739,9 +3760,7 @@ impl NativeShell {
         let intent = close.activation().intent();
         self.presentation
             .begin_activation(intent)
-            .map_err(|error| {
-                format!("failed to begin close presentation handoff: {error}")
-            })?;
+            .map_err(|error| format!("failed to begin close presentation handoff: {error}"))?;
         self.enter_native_neutral()?;
         self.presentation
             .confirm_neutral(intent.id())
@@ -3749,11 +3768,7 @@ impl NativeShell {
 
         let result = self
             .browser
-            .commit_active_tab_close_after_neutral(
-                self.browser_window,
-                close,
-                &self.presentation,
-            )
+            .commit_active_tab_close_after_neutral(self.browser_window, close, &self.presentation)
             .map_err(|error| format!("failed to commit active tab close: {error}"))?;
         let committed = result
             .active_tab()
@@ -4957,10 +4972,13 @@ impl NativeShell {
             } => (navigation, activate_after_create),
             NativeTabCreateKind::Restored { profile, action } => {
                 let intent = action.activation().intent();
-                let current = self.browser.window(target.window()).is_some_and(|window| {
-                    window.pending_tab_activation() == Some(intent)
-                        && window.active_tab_id() == Some(intent.from())
-                });
+                let current = self
+                    .browser
+                    .window(target.window())
+                    .is_some_and(|window| {
+                        window.pending_tab_activation() == Some(intent)
+                            && window.active_tab_id() == Some(intent.from())
+                    });
                 if self.active_profile_id()? != profile
                     || target.window() != self.browser_window
                     || target.tab() != intent.to()
@@ -5102,7 +5120,9 @@ impl NativeShell {
                         {
                             if let Err(error) = self.leave_native_neutral() {
                                 self.fail(event_loop, error);
-                            } else if self.run_mode == RunMode::ExitAfterSessionRestorePersistence {
+                            } else if self.needs_redraw
+                                || self.run_mode == RunMode::ExitAfterSessionRestorePersistence
+                            {
                                 self.redraw_chrome();
                             }
                         }
@@ -5277,7 +5297,11 @@ impl NativeShell {
             WorkerEvent::NavigationDispatchAccepted { target } => {
                 if self.pending_navigation_dispatch == Some(target) {
                     self.pending_navigation_dispatch = None;
-                    if self.needs_redraw {
+                    if self.pending_target_permit.is_some() {
+                        if let Err(error) = self.dispatch_pending_target_frame() {
+                            self.fail(event_loop, error);
+                        }
+                    } else if self.needs_redraw {
                         self.request_redraw();
                     }
                 }
