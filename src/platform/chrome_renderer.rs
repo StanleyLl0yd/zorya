@@ -182,9 +182,7 @@ fn paint_header(frame: &ChromeFrame, font: &ChromeFont, origin: &str) -> HeaderI
         );
     }
     image.text(font, address.x + 6, address.y + 5, &frame.address, TEXT);
-    if frame.editing
-        && let Some(caret) = frame.caret
-    {
+    if let Some(caret) = frame.caret {
         let x = address.x + 6 + caret as u32 * CELL_WIDTH;
         if x + 1 < address.x + address.width - 2 {
             image.rect(ChromeRect::new(x, address.y + 4, 1, 20), FOCUS);
