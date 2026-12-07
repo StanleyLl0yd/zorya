@@ -22,7 +22,7 @@ This package is an experimental Windows build of Zorya, a desktop browser powere
 
 ## Known limitations
 
-- The next development candidate has basic browser-owned address entry, tab strip and navigation controls. Full editing, accessibility, clipboard, IME, tab reorder and activation of unmaterialized restored tabs remain unavailable; the historical 0.1.0 ZIP has no visual chrome.
+- The next development candidate has basic browser-owned address entry, tab strip and navigation controls. Full editing, accessibility, clipboard, IME and mouse drag-and-drop tab reorder remain unavailable; the historical 0.1.0 ZIP has no visual chrome.
 - Vertical wheel scrolling of committed HTTP(S) documents is available in the next candidate through Rarog's root-scroll API. Nested scrolling, horizontal scrolling and Web-content keyboard, pointer and IME events remain unavailable.
 - Page-title observation is not wired yet, so current committed-page bookmarks use an empty title.
 - Full GPU device-loss recovery is not available yet pending a stable Rarog recovery contract.
@@ -49,6 +49,8 @@ The next development candidate adds explicit HTTP(S) startup navigation:
 This opens the requested document in the active startup tab, replacing its automatic restored-page reload while keeping the existing session and history. Input is validated using Rarog's canonical URL parser and the existing persistence size limits. Unsupported schemes, embedded credentials and malformed or oversized input fail before native startup. If the document fails to load, the next candidate keeps the native window and last committed page available, shows Navigation failed, and permits another address submission. The existing native HTTP smoke exercises successful startup, and the isolated address smoke rejects an unsupported initial response before retrying through presented chrome. The historical published 0.1.0 package does not support this option.
 
 In the next candidate, click the address field or press Ctrl+L, enter an absolute HTTP(S) URL and press Enter. Escape cancels editing. Basic ASCII address editing, clickable tab selection/new/close and Back/Forward/Reload/Stop use the same product navigation state. The independent page-Origin row reflects the actual committed Rarog document, not an edited or pending address. The native address smoke exercises field hit testing, rejection of an unsupported scheme, HTTP navigation, post-commit presentation, vertical root scrolling, Save/Remove and fresh navigation from the actual presented bookmark and history lists.
+
+Move the active tab one position left or right with Ctrl+Shift+PageUp or Ctrl+Shift+PageDown, or the Move buttons on sufficiently wide native chrome. Moving does not wrap at either end, change the selected tab or reload its document. The active profile's session order follows the move. Mouse drag-and-drop remains unavailable.
 
 Use History (Ctrl+H) or Bookmarks (Ctrl+Shift+B) to browse the active profile's entries three at a time; the arrow buttons change pages. Click an enabled HTTP(S) entry to navigate in the current tab. Save/Remove toggles a presented committed HTTP(S) page; Escape closes the list. Other schemes remain unavailable through this list. These controls are next-candidate functionality, not features of the published 0.1.0 package.
 
