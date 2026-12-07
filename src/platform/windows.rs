@@ -191,13 +191,16 @@ struct PendingWorkerNavigation {
     engine: EngineNavigationRequest,
 }
 
-fn spawn_http_smoke_server(request_count: usize) -> Result<String, std::io::Error> {
+fn spawn_http_smoke_server(
+    request_count: usize,
+    reject_first: bool,
+) -> Result<String, std::io::Error> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let address = listener.local_addr()?;
     thread::Builder::new()
         .name("zorya-http-smoke".into())
         .spawn(move || {
-            for _ in 0..request_count {
+            for index in 0..request_count {
                 let Ok((mut stream, _)) = listener.accept() else {
                     return;
                 };
@@ -205,8 +208,13 @@ fn spawn_http_smoke_server(request_count: usize) -> Result<String, std::io::Erro
                 let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
                 let mut request = [0_u8; 4096];
                 let _ = stream.read(&mut request);
+                let content_type = if reject_first && index == 0 {
+                    "text/plain; charset=utf-8"
+                } else {
+                    "text/html; charset=utf-8"
+                };
                 let response = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     HTTP_SMOKE_BODY.len(),
                     HTTP_SMOKE_BODY
                 );
@@ -306,18 +314,18 @@ pub(crate) fn run_with_location(
         mode,
         RunMode::ExitAfterRealHttpNavigation | RunMode::ExitAfterAddressNavigation
     ) {
-        let request_count = if mode == RunMode::ExitAfterAddressNavigation {
-            3
-        } else {
-            1
-        };
-        Some(spawn_http_smoke_server(request_count)?)
+        let reject_first = mode == RunMode::ExitAfterAddressNavigation;
+        let request_count = if reject_first { 4 } else { 1 };
+        Some(spawn_http_smoke_server(request_count, reject_first)?)
     } else {
         None
     };
     let startup_location = location
         .or_else(|| {
-            if mode == RunMode::ExitAfterRealHttpNavigation {
+            if matches!(
+                mode,
+                RunMode::ExitAfterRealHttpNavigation | RunMode::ExitAfterAddressNavigation
+            ) {
                 http_smoke_location.clone()
             } else {
                 None
@@ -768,6 +776,7 @@ struct NativeShell {
     startup_navigation: Option<NavigationId>,
     http_smoke_committed: bool,
     http_smoke_frame: Option<AsyncTarget>,
+    address_smoke_recovered: bool,
     proxy: EventLoopProxy<WorkerEvent>,
     window: Option<Arc<Window>>,
     gpu: Option<Arc<WindowsGpuDevice>>,
@@ -866,6 +875,7 @@ impl NativeShell {
             startup_navigation: None,
             http_smoke_committed: false,
             http_smoke_frame: None,
+            address_smoke_recovered: false,
             proxy,
             window: None,
             gpu: None,
@@ -5164,6 +5174,12 @@ impl NativeShell {
                                     | RunMode::ExitAfterAddressNavigation
                             );
                         if http_smoke {
+                            if self.run_mode == RunMode::ExitAfterAddressNavigation
+                                && !self.address_smoke_recovered
+                            {
+                                self.fail(event_loop, "address smoke unexpectedly committed the unsupported startup response");
+                                return;
+                            }
                             let expected = self.http_smoke_location.as_deref();
                             if status != 200
                                 || source_bytes == 0
@@ -5235,8 +5251,13 @@ impl NativeShell {
                         self.clear_navigation_target_if_current(target);
                         if self.startup_navigation == Some(target.navigation) {
                             self.startup_navigation = None;
-                            self.fail(event_loop, "startup navigation failed");
-                            return;
+                            if self.run_mode != RunMode::Interactive
+                                && !(self.run_mode == RunMode::ExitAfterAddressNavigation
+                                    && !self.address_smoke_recovered)
+                            {
+                                self.fail(event_loop, "startup navigation failed");
+                                return;
+                            }
                         }
                         self.needs_redraw = true;
                         self.request_redraw();
@@ -5534,6 +5555,7 @@ impl NativeShell {
                                     && !self.presented_chrome.as_ref().is_some_and(|frame| {
                                         !frame.editing
                                             && !frame.loading
+                                            && !frame.failed
                                             && Some(frame.address.as_str())
                                                 == self.http_smoke_location.as_deref()
                                     })
@@ -5570,9 +5592,38 @@ impl NativeShell {
                                 && !self.http_smoke_committed
                                 && self.startup_navigation.is_none()
                             {
+                                let failed_startup = self
+                                    .browser
+                                    .window(self.browser_window)
+                                    .and_then(|window| window.active_tab())
+                                    .is_some_and(|tab| {
+                                        tab.navigation().current_entry().is_some_and(|entry| {
+                                            entry.location() == START_LOCATION
+                                        }) && tab.navigation().last_failure().is_some_and(|failure| {
+                                            Some(failure.requested_location())
+                                                == self.http_smoke_location.as_deref()
+                                        })
+                                    });
+                                if !failed_startup
+                                    || self.presented_document.is_some()
+                                    || !self.presented_chrome.as_ref().is_some_and(|frame| {
+                                        frame.failed
+                                            && !frame.loading
+                                            && frame.address == START_LOCATION
+                                    })
+                                {
+                                    if self.needs_redraw {
+                                        self.request_redraw();
+                                        return;
+                                    }
+                                    self.fail(event_loop, "address smoke did not preserve the start page and present the startup failure");
+                                    return;
+                                }
                                 if let Err(error) = self.start_address_navigation_smoke(event_loop)
                                 {
                                     self.fail(event_loop, error);
+                                } else {
+                                    self.address_smoke_recovered = true;
                                 }
                             } else if self.http_smoke_committed {
                                 if let Err(error) = self.dispatch_http_smoke_frame() {
