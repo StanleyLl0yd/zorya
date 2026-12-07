@@ -1297,7 +1297,7 @@ impl EngineHost {
                             .close_navigation_context(pending.context)
                             .map_err(|close| EngineHostError::Host(close.to_string()))?;
                         Ok(EngineNavigationPoll::Failed {
-                            message: error.to_string(),
+                            message: format!("Document navigation failed: {:?}", error.kind()),
                         })
                     }
                     NavigationCompletion::Stale => {
@@ -1320,9 +1320,9 @@ impl EngineHost {
                 self.host
                     .close_navigation_context(pending.context)
                     .map_err(|close| EngineHostError::Host(close.to_string()))?;
-                if matches!(error.kind, HostControlErrorKind::Fetch(_)) {
+                if let HostControlErrorKind::Fetch(kind) = error.kind {
                     Ok(EngineNavigationPoll::Failed {
-                        message: error.to_string(),
+                        message: format!("Network navigation failed: {kind:?}"),
                     })
                 } else {
                     Err(EngineHostError::Host(error.to_string()))
@@ -2185,7 +2185,8 @@ mod tests {
         );
         assert!(matches!(
             host.poll_navigation(failing).expect("network failure"),
-            EngineNavigationPoll::Failed { .. }
+            EngineNavigationPoll::Failed { message }
+                if message == "Network navigation failed: Network"
         ));
         assert_eq!(host.host.active_navigation_contexts(), 1);
         assert_eq!(

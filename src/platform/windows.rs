@@ -404,7 +404,9 @@ pub(crate) fn run_with_location(
     }
     if mode == RunMode::ExitAfterPublicDocument {
         if !shell.public_smoke_presented {
-            return Err(io::Error::other("public document smoke exited before verification").into());
+            return Err(
+                io::Error::other("public document smoke exited before verification").into(),
+            );
         }
         println!("PUBLIC_DOCUMENT_PRESENTED");
     }
@@ -5278,6 +5280,10 @@ impl NativeShell {
                         self.clear_navigation_target_if_current(target);
                         if self.startup_navigation == Some(target.navigation) {
                             self.startup_navigation = None;
+                            if self.run_mode == RunMode::ExitAfterPublicDocument {
+                                self.fail(event_loop, message);
+                                return;
+                            }
                             self.fail(event_loop, "startup navigation failed");
                             return;
                         }
@@ -5578,8 +5584,10 @@ impl NativeShell {
                                     let current_chrome =
                                         self.presented_chrome.as_ref().is_some_and(|frame| {
                                             frame.tab == self.tab
-                                                && frame.generation == self.presentation.generation()
-                                                && self.active_profile_id().ok() == Some(frame.profile)
+                                                && frame.generation
+                                                    == self.presentation.generation()
+                                                && self.active_profile_id().ok()
+                                                    == Some(frame.profile)
                                                 && frame.layout.width > 0
                                                 && frame.layout.content_height() > 0
                                                 && !frame.editing
@@ -7351,7 +7359,11 @@ mod tests {
 
     #[test]
     fn public_document_smoke_requires_a_new_absolute_data_root() {
-        for input in [None, Some(OsString::new()), Some(OsString::from("relative"))] {
+        for input in [
+            None,
+            Some(OsString::new()),
+            Some(OsString::from("relative")),
+        ] {
             assert_eq!(
                 public_smoke_data_root(input).unwrap_err().kind(),
                 io::ErrorKind::InvalidInput

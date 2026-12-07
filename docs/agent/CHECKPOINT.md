@@ -56,7 +56,7 @@ preserved active session. Hosted profile-cycle smoke passed. No active rename or
 tree as d743ddb165974220c42989902e322f56c2ed0c87. All 12 checks PASS (CI
 47796065068, Security 47796064854, CodeQL 47796065025, Dependency Review
 47796065313, RC 47796064997 26/26). Independent main CI 47813274210,
-Security 47813274147, RC 47813274246 pending; CodeQL run to be recorded.
+Security 47813274147, RC 47813274246, CodeQL 47813274314 all PASS.
 Lazy restored-tab selection/cycle/active-close fallback via existing exact worker,
 preserving committed session on failure. Two-run native session smoke passed.
 
@@ -68,7 +68,13 @@ process time. Three initial cases: Example Domain, IANA reserved domains, RFC 91
 Separate same-repository PR/manual workflow; no changes to deterministic gates.
 No ordinary browser network behavior, dependency, lock, Rarog or privilege changes.
 No pixel accuracy, general compatibility, script, subresource or interaction claim.
-All exact candidate checks and actual public site observations pending.
+First exact head 7c5628231387d115ae7e56e4b5396ba3f0f5f9a2: RC, Security, CodeQL,
+Dependency Review, Linux/MSRV PASS; Windows primary 146617440265 Format FAIL only.
+Public compatibility 47814363682 job 146612618819: Example Domain PASS (HTTP 200,
+577 bytes), IANA PASS (HTTP 200, 8425 bytes), RFC 9110 FAIL (generic startup navigation
+failure). Apply all three exact formatter hunks and report safe typed Fetch or document
+navigation failure categories in the explicit diagnostic, never raw response or URL data.
+Fresh exact checks and RFC diagnosis pending.
 Next diagnose observed failures; distinguish external, engine, transport and product
 defects. Independent main verification and exact candidate gates before integration.
 Z4 OPEN, Clipboard deny-only, #149/#204 separate, #203 design unmerged,
