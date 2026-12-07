@@ -2816,6 +2816,48 @@ mod tests {
     }
 
     #[test]
+    fn removing_one_visit_survives_an_older_in_flight_save() {
+        let root = TempRoot::new();
+        let mut runtime = ProfileRuntime::new();
+        let profile = load_profile(&mut runtime, root.path());
+        let history = runtime.active_browsing_history_mut(profile).unwrap();
+        let location = "https://example.test/duplicate";
+        let removed = history.record_visit(100, location).unwrap().id();
+        let kept = history.record_visit(200, location).unwrap().id();
+        let old_save = runtime.begin_browsing_history_save(profile).unwrap();
+
+        runtime
+            .active_browsing_history_mut(profile)
+            .unwrap()
+            .remove_visit(removed)
+            .unwrap();
+        let completion = old_save.execute();
+        assert!(completion.result().is_ok());
+        runtime.complete_browsing_history_save(completion).unwrap();
+        assert!(runtime.browsing_history_is_dirty(profile).unwrap());
+        let visits = runtime.active_browsing_history(profile).unwrap().visits();
+        assert_eq!(visits.len(), 1);
+        assert_eq!(visits[0].id(), kept);
+
+        let completion = runtime
+            .begin_browsing_history_save_if_dirty(profile)
+            .unwrap()
+            .unwrap()
+            .execute();
+        assert!(completion.result().is_ok());
+        runtime.complete_browsing_history_save(completion).unwrap();
+        assert!(!runtime.browsing_history_is_dirty(profile).unwrap());
+        let persisted = BrowsingHistoryStore::open(root.path())
+            .unwrap()
+            .load()
+            .unwrap()
+            .into_snapshot();
+        assert_eq!(persisted.len(), 1);
+        assert_eq!(persisted.visits()[0].id(), kept);
+        assert_eq!(persisted.visits()[0].location(), location);
+    }
+
+    #[test]
     fn overlapping_history_save_is_rejected_until_exact_completion() {
         let root = TempRoot::new();
         let mut runtime = ProfileRuntime::new();
