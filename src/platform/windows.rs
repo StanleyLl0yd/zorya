@@ -4572,7 +4572,7 @@ impl NativeShell {
         let Some(text) = self.current_address_edit() else {
             return Ok(None);
         };
-        let location = match crate::validate_startup_location(text) {
+        let location = match crate::validate_address_location(text) {
             Ok(location) => location,
             Err(_) => {
                 self.address_cursor

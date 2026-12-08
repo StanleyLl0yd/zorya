@@ -189,7 +189,7 @@ fn paint_header(frame: &ChromeFrame, font: &ChromeFont, origin: &str) -> HeaderI
         }
     }
     let status = if frame.invalid {
-        "Invalid HTTP(S) URL | "
+        "Invalid site/URL | "
     } else if frame.loading {
         "Loading | "
     } else if frame.failed {
