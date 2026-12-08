@@ -1094,7 +1094,8 @@ impl ChromeFrame {
                 let label = if library.filter_focused && library.filter_label.len() > cells {
                     format!(
                         "...{}",
-                        &library.filter_label[library.filter_label.len() - cells.saturating_sub(3)..]
+                        &library.filter_label
+                            [library.filter_label.len() - cells.saturating_sub(3)..]
                     )
                 } else {
                     clipped(&library.filter_label, cells)
