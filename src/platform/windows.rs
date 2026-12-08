@@ -1248,29 +1248,21 @@ impl NativeShell {
             .bookmarks_mutation_revision(profile)
             .map_err(|error| format!("failed to inspect bookmark toggle revision: {error}"))?;
 
-        let outcome = self
-            .toggle_active_committed_bookmark()?
-            .ok_or_else(|| "bookmark toggle smoke lost its committed target".to_string())?;
-        match (expects_existing, outcome) {
-            (false, ProfileBookmarkToggleOutcome::Added { bookmark }) => {
-                let created = self
-                    .profile_runtime
-                    .active_bookmarks(profile)
-                    .map_err(|error| format!("failed to inspect added bookmark: {error}"))?
-                    .bookmark(bookmark)
-                    .ok_or_else(|| "bookmark toggle smoke lost newly added bookmark".to_string())?;
-                if !created.title().is_empty() || created.location() != location {
-                    return Err(
-                        "bookmark toggle smoke synthesized title or changed committed target"
-                            .into(),
-                    );
-                }
-            }
-            (true, ProfileBookmarkToggleOutcome::Removed { count: 1 }) => {}
-            (_, outcome) => {
-                return Err(format!(
-                    "bookmark toggle smoke returned unexpected outcome: {outcome:?}"
-                ));
+        self.click_library_smoke_button(
+            event_loop,
+            ChromeAction::ToggleBookmark(expects_existing),
+        )?;
+        if !expects_existing {
+            let created = self
+                .profile_runtime
+                .active_bookmarks(profile)
+                .map_err(|error| format!("failed to inspect added bookmark: {error}"))?
+                .bookmarks()
+                .iter()
+                .find(|bookmark| bookmark.location() == location)
+                .ok_or_else(|| "bookmark toggle smoke lost newly added bookmark".to_string())?;
+            if !created.title().is_empty() {
+                return Err("bookmark toggle smoke synthesized title".into());
             }
         }
 
@@ -4952,7 +4944,21 @@ impl NativeShell {
                 revision,
             } => self.remove_library_item(pending.profile, selection, id, revision),
             ChromeAction::ToggleBookmark(expected) => {
-                if pending.document.is_some()
+                let presented_start = pending.document.is_none()
+                    && self
+                        .browser
+                        .window(self.browser_window)
+                        .and_then(|window| window.active_committed_location())
+                        == Some(START_LOCATION)
+                    && self.presented_chrome.as_ref().is_some_and(|frame| {
+                        frame.profile == pending.profile
+                            && frame.tab == pending.tab
+                            && frame.generation == pending.generation
+                            && !frame.editing
+                            && !frame.loading
+                            && frame.address == START_LOCATION
+                    });
+                if (pending.document.is_some() || presented_start)
                     && pending.document == self.presented_document
                     && !self.pending_navigation_targets.contains_key(&self.tab)
                     && self.library_chrome()?.bookmarked == Some(expected)
