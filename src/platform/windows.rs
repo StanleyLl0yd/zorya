@@ -4979,6 +4979,22 @@ impl NativeShell {
             return Ok(());
         }
         if let Some(action) = frame.hit(x, y) {
+            let current_edit = self.current_address_edit();
+            if let (ChromeAction::FocusAddress, Some(text)) = (action, current_edit) {
+                if self.pending_chrome_action.is_some()
+                    || self.profile_name_editor.is_some()
+                    || self.close_window_prompt.is_some()
+                {
+                    return Ok(());
+                }
+                let mut cursor = self.address_cursor.expect("current address edit");
+                let extend = self.modifiers.shift_key();
+                if frame.place_address_caret(&mut cursor, text, x, y, extend) {
+                    self.address_cursor = Some(cursor);
+                    self.redraw_chrome();
+                }
+                return Ok(());
+            }
             self.queue_chrome_action(event_loop, action)?;
         } else if y >= f64::from(frame.layout.header_height()) {
             self.blur_library_filter();
@@ -5363,6 +5379,35 @@ impl NativeShell {
         self.edit_address_key(AddressKey::Delete)?;
         if self.current_address_edit() != Some(location.as_str()) {
             return Err("address smoke did not remove the selected prefix".into());
+        }
+        self.edit_address_key(AddressKey::Home)?;
+        if !self.insert_address_text("x")? {
+            return Err("address smoke could not prepare pointer editing".into());
+        }
+        self.edit_address_key(AddressKey::Home)?;
+        self.handle_chrome_click(event_loop)?;
+        Ok(())
+    }
+
+    fn finish_address_navigation_smoke(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+    ) -> Result<(), String> {
+        let frame = self
+            .presented_chrome
+            .as_ref()
+            .ok_or_else(|| "address smoke has no presented edit".to_string())?;
+        if !frame.editing || frame.caret != Some(0) || !frame.address.starts_with('x') {
+            return Err("address smoke did not present the prepared edit".into());
+        }
+        self.cursor_position = Some((
+            f64::from((frame.address_rect.x + 16) * frame.layout.scale),
+            f64::from((frame.address_rect.y + 8) * frame.layout.scale),
+        ));
+        self.handle_chrome_click(event_loop)?;
+        self.edit_address_key(AddressKey::Backspace)?;
+        if self.current_address_edit() != self.http_smoke_location.as_deref() {
+            return Err("address smoke did not place the pointer caret".into());
         }
         self.startup_navigation = Some(
             self.submit_address_navigation()?
@@ -6395,6 +6440,16 @@ impl NativeShell {
                                 && !self.http_smoke_committed
                                 && self.startup_navigation.is_none()
                             {
+                                if self.current_address_edit().is_some() {
+                                    if let Err(error) =
+                                        self.finish_address_navigation_smoke(event_loop)
+                                    {
+                                        self.fail(event_loop, error);
+                                    } else {
+                                        self.address_smoke_recovered = true;
+                                    }
+                                    return;
+                                }
                                 let failed_startup =
                                     self.browser
                                         .window(self.browser_window)
@@ -6427,8 +6482,6 @@ impl NativeShell {
                                 if let Err(error) = self.start_address_navigation_smoke(event_loop)
                                 {
                                     self.fail(event_loop, error);
-                                } else {
-                                    self.address_smoke_recovered = true;
                                 }
                             } else if self.http_smoke_committed {
                                 if let Err(error) = self.dispatch_http_smoke_frame() {
