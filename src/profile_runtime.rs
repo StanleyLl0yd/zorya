@@ -561,7 +561,7 @@ impl ActiveProfile {
         &self.metadata
     }
 
-    #[cfg(target_os = "windows")]
+    #[cfg(any(test, target_os = "windows"))]
     pub(crate) const fn profile_lock(&self) -> &ProfileLock {
         &self.lock
     }
@@ -1092,6 +1092,29 @@ impl ProfileRuntime {
 
     pub const fn active_profile(&self) -> Option<&ActiveProfile> {
         self.active.as_ref()
+    }
+
+    #[cfg(any(test, target_os = "windows"))]
+    pub(crate) fn apply_active_profile_rename(
+        &mut self,
+        intent: &crate::profile_catalog::ProfileCatalogRenameIntent,
+        metadata: ProfileMetadata,
+    ) -> bool {
+        let Some(active) = self.active.as_mut() else {
+            return false;
+        };
+        if intent.owned_lock() != Some(&active.lock)
+            || intent.root() != active.root.as_path()
+            || intent.storage_id() != active.storage_id
+            || intent.expected_generation() != active.metadata.generation()
+            || metadata.storage_id() != active.storage_id
+            || intent.expected_generation().checked_add(1) != Some(metadata.generation())
+            || metadata.display_name() != intent.display_name()
+        {
+            return false;
+        }
+        active.metadata = metadata;
+        true
     }
 
     pub const fn pending_selection(&self) -> Option<&ProfileSelectionIntent> {

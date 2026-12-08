@@ -485,6 +485,73 @@ mod tests {
     }
 
     #[test]
+    fn owned_profile_rename_preserves_active_lock_and_runtime_state() {
+        let root = TempRoot::new("owned-rename");
+        let mut runtime = ProfileRuntime::new();
+        let selection = runtime.begin_selection(root.path()).unwrap().into_intent();
+        runtime
+            .commit_selection(PreparedProfile::load(&selection).unwrap())
+            .unwrap();
+        let active = runtime.active_profile().unwrap();
+        let id = active.id();
+        let storage_id = active.storage_id();
+        let generation = active.metadata().generation();
+        let settings = active.settings().clone();
+        let session = active.session_restore().clone();
+        let history = active.browsing_history().clone();
+        let bookmarks = active.bookmarks().clone();
+        let lock = active.profile_lock().clone();
+        let rename =
+            ProfileCatalogRenameIntent::for_owned_profile(&lock, storage_id, generation, "Work")
+                .unwrap();
+        let (worker, receiver) = worker_channel();
+        worker.rename_profile(rename.clone()).unwrap();
+        let (thread_name, completion) = receive(&receiver);
+        assert_eq!(thread_name, "zorya-profile");
+        let ProfileWorkerCompletion::ProfileRenamed { intent, result } = completion else {
+            panic!("expected profile-rename completion");
+        };
+        assert_eq!(intent, rename);
+        let metadata = result.unwrap();
+        let inactive =
+            ProfileCatalogRenameIntent::new(root.path(), storage_id, generation, "Work").unwrap();
+        assert!(!runtime.apply_active_profile_rename(&inactive, metadata.clone()));
+        assert!(runtime.apply_active_profile_rename(&intent, metadata.clone()));
+        assert!(!runtime.apply_active_profile_rename(&intent, metadata.clone()));
+        let active = runtime.active_profile().unwrap();
+        assert_eq!(active.id(), id);
+        assert_eq!(active.storage_id(), storage_id);
+        assert_eq!(active.metadata(), &metadata);
+        assert_eq!(metadata.generation(), generation + 1);
+        assert_eq!(metadata.display_name().as_str(), "Work");
+        assert_eq!(active.settings(), &settings);
+        assert_eq!(active.session_restore(), &session);
+        assert_eq!(active.browsing_history(), &history);
+        assert_eq!(active.bookmarks(), &bookmarks);
+        assert_eq!(
+            crate::profile_metadata::load_profile_metadata(root.path(), storage_id).unwrap(),
+            Some(metadata.clone())
+        );
+        lock.verify().unwrap();
+        assert!(rename.execute().is_err());
+        assert_eq!(active.profile_lock(), &lock);
+
+        let next = ProfileCatalogRenameIntent::for_owned_profile(
+            &lock,
+            storage_id,
+            metadata.generation(),
+            "Other",
+        )
+        .unwrap();
+        lock.release().unwrap();
+        assert!(next.execute().is_err());
+        assert_eq!(
+            crate::profile_metadata::load_profile_metadata(root.path(), storage_id).unwrap(),
+            Some(metadata)
+        );
+    }
+
+    #[test]
     fn catalog_queue_full_returns_exact_create_intent() {
         let blocking_root = TempRoot::new("catalog-queue-blocking");
         let queued_root = TempRoot::new("catalog-queue-queued");
