@@ -442,12 +442,44 @@ impl AddressCursor {
         self.anchor = self.caret;
     }
 
+    fn viewport_start(position: usize, cells: usize) -> usize {
+        position.saturating_sub(cells.saturating_sub(1))
+    }
+
+    fn place_at_cell(&mut self, text: &str, cells: usize, cell: usize, extend: bool) {
+        self.clamp(text);
+        let position = display_ascii(&text[..self.caret]).len();
+        let target = Self::viewport_start(position, cells) + cell.min(cells);
+        let mut offset = 0;
+        self.caret = text.len();
+        for (index, character) in text.char_indices() {
+            let width = if character.is_ascii_graphic() || character == ' ' {
+                1
+            } else {
+                character.escape_default().count()
+            };
+            let next = offset + width;
+            if target < next {
+                self.caret = if target - offset < next - target {
+                    index
+                } else {
+                    index + character.len_utf8()
+                };
+                break;
+            }
+            offset = next;
+        }
+        if !extend {
+            self.anchor = self.caret;
+        }
+    }
+
     fn visible(mut self, text: &str, cells: usize) -> (String, usize, Option<(usize, usize)>) {
         self.clamp(text);
         let address = display_ascii(text);
         let position = display_ascii(&text[..self.caret]).len();
         let anchor = display_ascii(&text[..self.anchor]).len();
-        let start = position.saturating_sub(cells.saturating_sub(1));
+        let start = Self::viewport_start(position, cells);
         let end = (start + cells).min(address.len());
         let left = position.min(anchor).max(start);
         let right = position.max(anchor).min(end);
@@ -1062,6 +1094,38 @@ impl ChromeFrame {
             .extend(prompt.buttons(self.layout.logical_width()));
     }
 
+    pub(crate) fn place_address_caret(
+        &self,
+        cursor: &mut AddressCursor,
+        text: &str,
+        x: f64,
+        y: f64,
+        extend: bool,
+    ) -> bool {
+        if !self.editing || cursor.tab != self.tab || self.close_window_prompt.is_some() {
+            return false;
+        }
+        let Some((x, y)) = self.layout.point(x, y) else {
+            return false;
+        };
+        if !self.address_rect.contains(x, y) {
+            return false;
+        }
+        let cells = self.address_rect.width.saturating_sub(12) as usize / CELL_WIDTH;
+        let (address, caret, selection) = cursor.visible(text, cells);
+        if self.address != address
+            || self.caret != Some(caret)
+            || self.selection != selection
+            || self.invalid != cursor.invalid
+        {
+            return false;
+        }
+        let offset = x.saturating_sub(self.address_rect.x + 6) as usize;
+        let cell = (offset + CELL_WIDTH / 2) / CELL_WIDTH;
+        cursor.place_at_cell(text, cells, cell, extend);
+        true
+    }
+
     pub(crate) fn hit(&self, x: f64, y: f64) -> Option<ChromeAction> {
         let (x, y) = self.layout.point(x, y)?;
         if self.close_window_prompt.is_none() && self.address_rect.contains(x, y) {
@@ -1452,6 +1516,32 @@ mod tests {
         assert_eq!(cursor.visible(&text, 5), ("56789".into(), 4, Some((0, 4))));
         cursor.key(&mut text, AddressKey::Left);
         assert_eq!(cursor.visible(&text, 5), ("01234".into(), 0, None));
+    }
+
+    #[test]
+    fn address_pointer_placement_uses_visible_cells_and_utf8_boundaries() {
+        let app = BrowserApp::bootstrap().unwrap();
+        let tab = app.windows().next().unwrap().active_tab_id().unwrap();
+        let mut text = "0123456789".to_owned();
+        let mut cursor = AddressCursor::new(tab, text.len());
+        cursor.place_at_cell(&text, 5, 1, false);
+        assert_eq!(cursor.range(), (7, 7));
+        cursor.place_at_cell(&text, 5, 0, true);
+        assert_eq!(cursor.range(), (3, 7));
+        assert!(cursor.insert(&mut text, "x"));
+        assert_eq!(text, "012x789");
+
+        let mut text = "aébc".to_owned();
+        let mut cursor = AddressCursor::new(tab, text.len());
+        cursor.key(&mut text, AddressKey::Home);
+        cursor.place_at_cell(&text, 20, 3, false);
+        assert_eq!(cursor.range(), (1, 1));
+        cursor.place_at_cell(&text, 20, 6, true);
+        assert_eq!(cursor.range(), (1, 3));
+        assert!(cursor.insert(&mut text, "z"));
+        assert_eq!(text, "azbc");
+        cursor.place_at_cell(&text, 20, 20, false);
+        assert_eq!(cursor.range(), (text.len(), text.len()));
     }
 
     #[test]
