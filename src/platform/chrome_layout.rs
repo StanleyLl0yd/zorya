@@ -673,7 +673,7 @@ impl LibraryChrome {
             ProfileNameTarget::Rename { .. } => self
                 .entries
                 .iter()
-                .any(|entry| entry.enabled && entry.rename == Some(target)),
+                .any(|entry| entry.rename == Some(target)),
         }
     }
 }
@@ -1268,7 +1268,7 @@ mod tests {
         assert_eq!(library.entries.len(), 3);
         assert!(library.entries[0].selected);
         assert!(!library.allows_profile_selection(library.entries[0].action));
-        assert!(!library.allows_profile_name(library.entries[0].rename.unwrap()));
+        assert!(library.allows_profile_name(library.entries[0].rename.unwrap()));
         let rename = library.entries[1].rename.unwrap();
         assert!(library.allows_profile_name(rename));
         let ProfileNameTarget::Rename {

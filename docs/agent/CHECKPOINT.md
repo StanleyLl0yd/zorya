@@ -1,4 +1,4 @@
-# Development checkpoint — 2026-12-07
+# Development checkpoint — 2026-12-08
 
 ## Objective
 Next usable Technical Preview. Z4 remains open; unrelated safe product work may proceed.
@@ -49,7 +49,7 @@ RC 47775869163). Independent main CI 47795837772, Security 47795837708,
 CodeQL 47795837651, RC 47795837601 all PASS.
 Native New profile and inactive Rename, bounded ASCII editor, exact identity and
 metadata-generation checks, serial worker and shutdown drain, missing-root refusal,
-preserved active session. Hosted profile-cycle smoke passed. No active rename or deletion.
+preserved active session. Hosted profile-cycle smoke passed. Active rename subsequently integrated in #220; deletion remains unavailable.
 
 ## Integrated restored tabs — 2026-12-07
 #212 protected squash main `5a88a51736f5e6541924ce8b254f1141f9c4c6ca`, tree `d0295553b846084dab8baa279f2b8172a29a8faa`, signed VERIFIED, same reviewed
@@ -60,7 +60,7 @@ Security 47813274147, RC 47813274246, CodeQL 47813274314 all PASS.
 Lazy restored-tab selection/cycle/active-close fallback via existing exact worker,
 preserving committed session on failure. Two-run native session smoke passed.
 
-## Active product slice
+## Previous public-document qualification
 Branch `product/public-document-compatibility` adds a fixed public HTTPS document
 diagnostic with isolated fresh profile root, exact startup commit/status/source bytes,
 current chrome/remote document and fresh frame verification, and bounded per-case
@@ -88,11 +88,31 @@ nonrequired red diagnostic; never waive mandatory gates.
 Security 47820851063, CodeQL 47820851340, Dependency Review 47820851344,
 RC 47820851150 26/26). Ordinary startup document failure keeps the browser alive,
 preserves the committed page and allows retry; native address recovery smoke PASS.
-#213 reconciled with integrated #214 preserving both failure paths, native recovery
-and public observation semantics. Require independent main and fresh exact candidate
-verification before protected integration.
+#213 subsequently integrated; retain its public observation and #215 as the engine-owned gap.
 Z4 OPEN, Clipboard deny-only, #149/#204 separate, #203 design unmerged,
 #202 and Rarog #352 open. MSRV 1.85, unsafe_code forbid. Full prerelease security
 audit, physical Windows acceptance, exact integrated CI/security/RC/provenance
 and truthful release notes mandatory. No release. Existing hosted GitHub Actions
 available; local Linux/git only, no Rust compiler/formatter or native Windows.
+
+## Current integrated baseline and next slice — 2026-12-08
+Protected main `b96a2d64b1ce888ae87317caae697a473c8ca7b4`, tree
+`33b72f4547752934672b37cf56e2d7ba75b195b0`, signed VERIFIED, ruleset 22467045 ACTIVE/no bypass.
+#219 prior main 67565accf855984e089f2faa3cc8587e10b38c40, independent CI 48001879622, Security 48001879732,
+CodeQL 48001879636, RC 48001879638 all PASS. #218 independent main 4/4 PASS.
+#220 protected squash merged; exact reviewed head 4101a7b3fa32e11d14ec84b9dced320821a606e4,
+same tree as main, 12/12 checks PASS (CI 48012116474, Security 48012116486,
+CodeQL 48012116532, Dependency Review 48012116455, RC 48012116849 26/26).
+Initial formatter-only failure corrected. Independent exact-main push CI 48013147633,
+Security 48013147752, CodeQL 48013147679, RC 48013147771 in progress at checkpoint.
+Active profile rename now preserves runtime, storage root, session and library state.
+Rarog pin unchanged; upstream #357 DRAFT head ac100682b4609be8e2055d8d159ea5250b042c56.
+Active branch `product/multi-tab-close-confirmation`, functional commit 556809025258d79b384b4d0608dd8aee057636ed, reconciled with #220.
+Connect existing per-profile multi-tab close preference to trusted native chrome:
+exact profile/window/ordered tabs and monotonic prompt ID; presented Cancel/Close
+controls, Escape/Enter, repeat-close refusal, stale action rejection, graceful shutdown.
+Profile setting toggle uses existing persistence scheduler. Single-tab close unchanged.
+Added prompt tests and extended restored-session native smoke. Fresh exact candidate CI,
+review and RC required; no physical Windows or release claim.
+Next: complete candidate verification, fix findings, protected integration and exact-main
+checks. Continue safe product usability; Z4 and release gates remain in force.
