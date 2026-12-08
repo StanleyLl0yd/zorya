@@ -96,7 +96,7 @@ and truthful release notes mandatory. No release. Existing hosted GitHub Actions
 available; local Linux/git only, no Rust compiler/formatter or native Windows.
 
 ## Current integrated baseline and next slice — 2026-12-08
-Protected main `b96a2d64b1ce888ae87317caae697a473c8ca7b4`, tree
+Previous protected main `b96a2d64b1ce888ae87317caae697a473c8ca7b4`, tree
 `33b72f4547752934672b37cf56e2d7ba75b195b0`, signed VERIFIED, ruleset 22467045 ACTIVE/no bypass.
 #219 prior main 67565accf855984e089f2faa3cc8587e10b38c40, independent CI 48001879622, Security 48001879732,
 CodeQL 48001879636, RC 48001879638 all PASS. #218 independent main 4/4 PASS.
@@ -113,9 +113,11 @@ d2d442ecf4e9fe03350a9069967abc396228c908, 12/12 checks PASS (CI 48016683358,
 Security 48016683371, CodeQL 48016683876, Dependency Review 48016683296,
 RC 48016683336 26/26). Seven exact rustfmt hunks corrected initial failure.
 Multi-tab close confirmation, repeat-close refusal, stale action rejection and
-profile preference integrated. Independent exact-main push verification pending.
+profile preference integrated. Independent exact-main push CI 48017879312,
+Security 48017879347, CodeQL 48017879363, RC 48017879287 in progress.
 
-Active slice: `product/reopen-closed-tabs`. Reopen recently closed tabs using
+Active slice: `product/reopen-closed-tabs`, functional commit
+`2775f3bb5225052380a844de80f734e40ea0ea2e`. Reopen recently closed tabs using
 Ctrl+Shift+T and native Reopen button, 16 committed supported locations retained
 only for the current profile session. Fresh TabId, exact lazy View creation,
 ordinary reload and session synchronization, no old Web authority or history.

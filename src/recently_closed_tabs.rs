@@ -23,7 +23,7 @@ impl RecentlyClosedTabs {
             location
         };
         if self.locations.len() == MAX_RECENTLY_CLOSED_TABS {
-            self.locations.pop_front();
+            let _ = self.locations.pop_front();
         }
         self.locations.push_back(location);
     }
@@ -36,8 +36,7 @@ impl RecentlyClosedTabs {
         if self.latest() != Some(expected) {
             return false;
         }
-        self.locations.pop_back();
-        true
+        self.locations.pop_back().is_some()
     }
 
     pub(crate) fn clear(&mut self) {
@@ -74,6 +73,11 @@ mod tests {
     #[test]
     fn only_supported_committed_locations_are_remembered() {
         let mut recent = RecentlyClosedTabs::default();
+        let mut browser = BrowserApp::bootstrap().unwrap();
+        let window = browser.windows().next().unwrap().id();
+        let tab = browser.create_tab(window).unwrap();
+        recent.remember(browser.close_tab(window, tab).unwrap().tab());
+        assert_eq!(recent.latest(), None);
         remember_location(&mut recent, "https://example.test/committed", true);
         assert_eq!(recent.latest(), Some("https://example.test/committed"));
         for location in [
@@ -83,12 +87,24 @@ mod tests {
         ] {
             remember_location(&mut recent, location, false);
         }
+        let oversized = format!(
+            "https://example.test/{}",
+            "x".repeat(crate::MAX_SESSION_LOCATION_BYTES)
+        );
+        remember_location(&mut recent, &oversized, false);
         assert_eq!(recent.latest(), Some("https://example.test/committed"));
         assert!(!recent.consume_latest("https://example.test/uncommitted"));
         assert!(recent.consume_latest("https://example.test/committed"));
         assert_eq!(recent.latest(), None);
-        remember_location(&mut recent, EngineInternalPage::Start.display_location(), false);
-        assert_eq!(recent.latest(), Some(EngineInternalPage::Start.display_location()));
+        remember_location(
+            &mut recent,
+            EngineInternalPage::Start.display_location(),
+            false,
+        );
+        assert_eq!(
+            recent.latest(),
+            Some(EngineInternalPage::Start.display_location())
+        );
         recent.clear();
         assert_eq!(recent.latest(), None);
     }

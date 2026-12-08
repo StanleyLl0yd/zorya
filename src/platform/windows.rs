@@ -14,6 +14,7 @@ use crate::engine::{
     EngineInternalPage, EngineNavigationPoll, EngineNavigationRequest, MAX_ROOT_SCROLL_DELTA,
     Viewport,
 };
+use crate::recently_closed_tabs::RecentlyClosedTabs;
 use crate::{
     ActiveTabCloseHandoff, BrowserApp, BrowserCommand, BrowserCommandEffect,
     BrowserNavigationCommit, BrowserWindowId, ColorSchemePreference, NavigationId, NavigationStart,
@@ -30,7 +31,6 @@ use crate::{
     TabActivationStart, TabCloseStart, TabCycleDirection, TabId, TabPresentationHandoff,
     TargetFramePermit, WebContentPresentation,
 };
-use crate::recently_closed_tabs::RecentlyClosedTabs;
 use pollster::block_on;
 use rarog_compositor::{
     CompositorBackend, FrameDecision, FramePlanner, FrameSubmission, SurfaceId, SurfaceSize,
@@ -1362,7 +1362,8 @@ impl NativeShell {
                 return Ok(());
             }
             let active = window.active_tab_id();
-            let fixture = if self.tab == first || self.session_restore_reopened_tab == Some(self.tab) {
+            let fixture = if self.tab == first || self.session_restore_reopened_tab == Some(self.tab)
+            {
                 self.http_smoke_location.as_deref()
             } else {
                 None
@@ -1403,7 +1404,10 @@ impl NativeShell {
                                 || sync.session_tab(self.browser_window, reopened).is_none()
                         })
                     {
-                        return Err("reopen smoke did not restore the exact location with a new identity".into());
+                        return Err(
+                            "reopen smoke did not restore the exact location with a new identity"
+                                .into(),
+                        );
                     }
                     return self.run_window_close_confirmation_smoke(event_loop);
                 }
@@ -1434,8 +1438,8 @@ impl NativeShell {
                     return Err("restored-tab smoke materialized unexpected Views".into());
                 }
                 if self.http_smoke_location.is_none() {
-                    let location = spawn_http_smoke_server(2, false)
-                        .map_err(|error| error.to_string())?;
+                    let location =
+                        spawn_http_smoke_server(2, false).map_err(|error| error.to_string())?;
                     let start = self
                         .browser
                         .begin_navigation(self.browser_window, first, &location)
