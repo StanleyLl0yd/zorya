@@ -96,7 +96,7 @@ and truthful release notes mandatory. No release. Existing hosted GitHub Actions
 available; local Linux/git only, no Rust compiler/formatter or native Windows.
 
 ## Current integrated baseline and next slice — 2026-12-08
-Protected main `b96a2d64b1ce888ae87317caae697a473c8ca7b4`, tree
+Previous protected main `b96a2d64b1ce888ae87317caae697a473c8ca7b4`, tree
 `33b72f4547752934672b37cf56e2d7ba75b195b0`, signed VERIFIED, ruleset 22467045 ACTIVE/no bypass.
 #219 prior main 67565accf855984e089f2faa3cc8587e10b38c40, independent CI 48001879622, Security 48001879732,
 CodeQL 48001879636, RC 48001879638 all PASS. #218 independent main 4/4 PASS.
@@ -104,15 +104,29 @@ CodeQL 48001879636, RC 48001879638 all PASS. #218 independent main 4/4 PASS.
 same tree as main, 12/12 checks PASS (CI 48012116474, Security 48012116486,
 CodeQL 48012116532, Dependency Review 48012116455, RC 48012116849 26/26).
 Initial formatter-only failure corrected. Independent exact-main push CI 48013147633,
-Security 48013147752, CodeQL 48013147679, RC 48013147771 in progress at checkpoint.
+Security 48013147752, CodeQL 48013147679, RC 48013147771 all PASS.
 Active profile rename now preserves runtime, storage root, session and library state.
 Rarog pin unchanged; upstream #357 DRAFT head ac100682b4609be8e2055d8d159ea5250b042c56.
-Active branch `product/multi-tab-close-confirmation`, functional commit 556809025258d79b384b4d0608dd8aee057636ed, reconciled with #220.
-Connect existing per-profile multi-tab close preference to trusted native chrome:
-exact profile/window/ordered tabs and monotonic prompt ID; presented Cancel/Close
-controls, Escape/Enter, repeat-close refusal, stale action rejection, graceful shutdown.
-Profile setting toggle uses existing persistence scheduler. Single-tab close unchanged.
-Added prompt tests and extended restored-session native smoke. Fresh exact candidate CI,
-review and RC required; no physical Windows or release claim.
-Next: complete candidate verification, fix findings, protected integration and exact-main
-checks. Continue safe product usability; Z4 and release gates remain in force.
+#221 protected squash main `99458be3823754714b3373a4f308a1f9d87bf7fe`, tree
+`b73125f98c7487abd16cce07c64a23a9790b16c0`, signed VERIFIED, same tree as reviewed head
+d2d442ecf4e9fe03350a9069967abc396228c908, 12/12 checks PASS (CI 48016683358,
+Security 48016683371, CodeQL 48016683876, Dependency Review 48016683296,
+RC 48016683336 26/26). Seven exact rustfmt hunks corrected initial failure.
+Multi-tab close confirmation, repeat-close refusal, stale action rejection and
+profile preference integrated. Independent exact-main push CI 48017879312,
+Security 48017879347, CodeQL 48017879363, RC 48017879287 PASS; CI still in progress.
+
+Active slice: PR #222 DRAFT, `product/reopen-closed-tabs`, functional commit
+`2775f3bb5225052380a844de80f734e40ea0ea2e`. Reopen recently closed tabs using
+Ctrl+Shift+T and native Reopen button, 16 committed supported locations retained
+only for the current profile session. Fresh TabId, exact lazy View creation,
+ordinary reload and session synchronization, no old Web authority or history.
+Test LIFO, bounds, committed-only and unsupported locations; extend two-run native
+session smoke with actual loopback navigation, close, reopen, exact new identity and
+existing multi-tab close confirmation. Initial candidate d148aa827d626e8b8ac80b9e5dfecb7571ea4f6d:
+Windows Format FAIL (CI 48018715824, job 147314121301), MSRV PASS, Dependency
+Review 48018715806 PASS. Security 48018715937, CodeQL 48018715860 and RC
+48018715844 require actual results. All three exact formatter hunks applied.
+Fresh corrected candidate CI/security/CodeQL/dependency review/RC required.
+Next: complete #221 independent main checks and candidate verification, fix findings,
+protected integration and exact-main checks. No physical Windows or release claim.

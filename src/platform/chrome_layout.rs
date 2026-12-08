@@ -142,6 +142,7 @@ pub(crate) enum ChromeAction {
     MoveTab(TabCycleDirection),
     NewTab,
     CloseTab,
+    ReopenClosedTab,
     ConfirmWindowClose(u64),
     CancelWindowClose(u64),
     ToggleCloseConfirmation(bool),
@@ -707,6 +708,7 @@ impl ChromeFrame {
         generation: PresentationGeneration,
         cursor: Option<AddressCursor>,
         library: &LibraryChrome,
+        reopen_available: bool,
     ) -> Option<Self> {
         let snapshot = window.chrome_snapshot()?;
         let tab = snapshot.active_tab();
@@ -831,6 +833,16 @@ impl ChromeFrame {
                 ChromeAction::MoveTab(TabCycleDirection::Next),
                 "Move >",
                 active + 1 < tabs.len(),
+                false,
+            );
+        }
+        if !layout.library_open {
+            let x = if width >= 520 { 442 } else { 282 };
+            add(
+                ChromeRect::new(x, 90, 74, 26),
+                ChromeAction::ReopenClosedTab,
+                "Reopen",
+                reopen_available,
                 false,
             );
         }
