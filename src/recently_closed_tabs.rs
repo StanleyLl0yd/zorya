@@ -113,11 +113,7 @@ mod tests {
     fn reopening_is_bounded_lifo_and_keeps_duplicate_visits_distinct() {
         let mut recent = RecentlyClosedTabs::default();
         for index in 0..=MAX_RECENTLY_CLOSED_TABS {
-            remember_location(
-                &mut recent,
-                &format!("https://example.test/{index}"),
-                false,
-            );
+            remember_location(&mut recent, &format!("https://example.test/{index}"), false);
         }
         for index in (1..=MAX_RECENTLY_CLOSED_TABS).rev() {
             let expected = format!("https://example.test/{index}");

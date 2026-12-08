@@ -114,15 +114,19 @@ Security 48016683371, CodeQL 48016683876, Dependency Review 48016683296,
 RC 48016683336 26/26). Seven exact rustfmt hunks corrected initial failure.
 Multi-tab close confirmation, repeat-close refusal, stale action rejection and
 profile preference integrated. Independent exact-main push CI 48017879312,
-Security 48017879347, CodeQL 48017879363, RC 48017879287 in progress.
+Security 48017879347, CodeQL 48017879363, RC 48017879287 PASS; CI still in progress.
 
-Active slice: `product/reopen-closed-tabs`, functional commit
+Active slice: PR #222 DRAFT, `product/reopen-closed-tabs`, functional commit
 `2775f3bb5225052380a844de80f734e40ea0ea2e`. Reopen recently closed tabs using
 Ctrl+Shift+T and native Reopen button, 16 committed supported locations retained
 only for the current profile session. Fresh TabId, exact lazy View creation,
 ordinary reload and session synchronization, no old Web authority or history.
 Test LIFO, bounds, committed-only and unsupported locations; extend two-run native
 session smoke with actual loopback navigation, close, reopen, exact new identity and
-existing multi-tab close confirmation. Fresh exact candidate CI/security/RC required.
+existing multi-tab close confirmation. Initial candidate d148aa827d626e8b8ac80b9e5dfecb7571ea4f6d:
+Windows Format FAIL (CI 48018715824, job 147314121301), MSRV PASS, Dependency
+Review 48018715806 PASS. Security 48018715937, CodeQL 48018715860 and RC
+48018715844 require actual results. All three exact formatter hunks applied.
+Fresh corrected candidate CI/security/CodeQL/dependency review/RC required.
 Next: complete #221 independent main checks and candidate verification, fix findings,
 protected integration and exact-main checks. No physical Windows or release claim.

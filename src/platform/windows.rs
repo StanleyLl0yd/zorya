@@ -1362,12 +1362,12 @@ impl NativeShell {
                 return Ok(());
             }
             let active = window.active_tab_id();
-            let fixture = if self.tab == first || self.session_restore_reopened_tab == Some(self.tab)
-            {
-                self.http_smoke_location.as_deref()
-            } else {
-                None
-            };
+            let fixture =
+                if self.tab == first || self.session_restore_reopened_tab == Some(self.tab) {
+                    self.http_smoke_location.as_deref()
+                } else {
+                    None
+                };
             let expected = fixture.unwrap_or(START_LOCATION);
             let history_len = if self.tab == first && fixture.is_some() {
                 2
@@ -5460,9 +5460,7 @@ impl NativeShell {
             Key::Named(NamedKey::PageDown) if !shift => {
                 self.queue_chrome_action(event_loop, ChromeAction::NextTab)
             }
-            Key::Character(character)
-                if shift && character.as_str().eq_ignore_ascii_case("t") =>
-            {
+            Key::Character(character) if shift && character.as_str().eq_ignore_ascii_case("t") => {
                 self.queue_chrome_action(event_loop, ChromeAction::ReopenClosedTab)
             }
             Key::Character(character)
