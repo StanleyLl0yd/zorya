@@ -126,6 +126,7 @@ impl Viewport {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EngineFrameRequest {
+    host_instance: EngineHostInstanceToken,
     tab: TabId,
     view_generation: u64,
     request_id: u64,
@@ -147,6 +148,7 @@ impl EngineFrameRequest {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EngineNavigationRequest {
+    host_instance: EngineHostInstanceToken,
     tab: TabId,
     view_generation: u64,
     navigation_id: u64,
@@ -771,20 +773,7 @@ impl EngineHost {
             return Ok(false);
         };
 
-        let mut cleanup_error = None;
-        if let Some(pending) = hosted.pending_navigation {
-            if let Err(error) = self.cancel_pending_authority(pending) {
-                cleanup_error = Some(error);
-            }
-        }
-        if let Some(context) = hosted.committed_context {
-            if let Err(error) = self.host.close_navigation_context(context) {
-                cleanup_error.get_or_insert_with(|| EngineHostError::Host(error.to_string()));
-            }
-        }
-        if let Some(error) = cleanup_error {
-            return Err(error);
-        }
+        self.cleanup_navigation_authority(hosted.pending_navigation, hosted.committed_context)?;
         Ok(true)
     }
 
@@ -1084,14 +1073,7 @@ impl EngineHost {
             )
         };
 
-        if let Some(pending) = pending {
-            self.cancel_pending_authority(pending)?;
-        }
-        if let Some(context) = committed {
-            self.host
-                .close_navigation_context(context)
-                .map_err(|error| EngineHostError::Host(error.to_string()))?;
-        }
+        self.cleanup_navigation_authority(pending, committed)?;
         Ok(())
     }
 
@@ -1114,14 +1096,7 @@ impl EngineHost {
             )
         };
 
-        if let Some(pending) = pending {
-            self.cancel_pending_authority(pending)?;
-        }
-        if let Some(context) = committed {
-            self.host
-                .close_navigation_context(context)
-                .map_err(|error| EngineHostError::Host(error.to_string()))?;
-        }
+        self.cleanup_navigation_authority(pending, committed)?;
 
         let authority = EngineCommittedInternalPageAuthority {
             host_instance: self.instance,
@@ -1232,6 +1207,7 @@ impl EngineHost {
         });
 
         Ok(Some(EngineNavigationRequest {
+            host_instance: self.instance,
             tab,
             view_generation: generation,
             navigation_id: navigation.get(),
@@ -1390,12 +1366,14 @@ impl EngineHost {
         &mut self,
         tab: TabId,
     ) -> Result<Option<EngineFrameRequest>, EngineHostError> {
+        let host_instance = self.instance;
         let hosted = self.view_mut(tab)?;
         let Some(scheduled) = hosted.view.begin_frame_request()? else {
             return Ok(None);
         };
 
         Ok(Some(EngineFrameRequest {
+            host_instance,
             tab,
             view_generation: hosted.generation,
             request_id: scheduled.id().get(),
@@ -1436,6 +1414,9 @@ impl EngineHost {
         &self,
         request: EngineNavigationRequest,
     ) -> Result<Option<PendingHostedNavigation>, EngineHostError> {
+        if request.host_instance != self.instance {
+            return Ok(None);
+        }
         let hosted = self
             .views
             .get(&request.tab)
@@ -1452,6 +1433,9 @@ impl EngineHost {
         &mut self,
         request: EngineNavigationRequest,
     ) -> Result<Option<PendingHostedNavigation>, EngineHostError> {
+        if request.host_instance != self.instance {
+            return Ok(None);
+        }
         let hosted = self.view_mut(request.tab)?;
         if hosted.generation != request.view_generation
             || !hosted
@@ -1473,6 +1457,28 @@ impl EngineHost {
             .map(|hosted| hosted.view.cancel_navigation(pending.navigation));
         let _ = self.take_pending_navigation(request);
         let _ = self.host.close_navigation_context(pending.context);
+    }
+
+    fn cleanup_navigation_authority(
+        &mut self,
+        pending: Option<PendingHostedNavigation>,
+        committed: Option<NavigationContextId>,
+    ) -> Result<(), EngineHostError> {
+        let mut cleanup_error = None;
+        if let Some(pending) = pending {
+            if let Err(error) = self.cancel_pending_authority(pending) {
+                cleanup_error = Some(error);
+            }
+        }
+        if let Some(context) = committed {
+            if let Err(error) = self.host.close_navigation_context(context) {
+                cleanup_error.get_or_insert_with(|| EngineHostError::Host(error.to_string()));
+            }
+        }
+        match cleanup_error {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
     }
 
     fn cancel_pending_authority(
@@ -1534,8 +1540,10 @@ impl EngineHost {
         &mut self,
         request: EngineFrameRequest,
     ) -> Result<&mut HostedView, EngineHostError> {
+        let host_instance = self.instance;
         let hosted = self.view_mut(request.tab)?;
-        let active_matches = hosted.generation == request.view_generation
+        let active_matches = request.host_instance == host_instance
+            && hosted.generation == request.view_generation
             && hosted
                 .view
                 .active_frame_request()
@@ -1712,6 +1720,7 @@ mod tests {
         assert_ne!(first.view_generation(), second.view_generation());
 
         let forged_second = EngineFrameRequest {
+            host_instance: first.host_instance,
             tab: second_tab,
             view_generation: first.view_generation(),
             request_id: second.request_id(),
@@ -2540,6 +2549,107 @@ mod tests {
             host.committed_internal_page_authority(tab),
             Ok(Some(current))
         );
+    }
+
+    #[test]
+    fn foreign_frame_request_cannot_target_another_host() {
+        let tab = initial_tab();
+        let mut first = EngineHost::new().unwrap();
+        let mut second = EngineHost::new().unwrap();
+        for host in [&mut first, &mut second] {
+            host.create_view(tab).unwrap();
+            host.load_local_html(tab, "<p>frame</p>").unwrap();
+        }
+        let stale = first.begin_frame(tab).unwrap().unwrap();
+        let current = second.begin_frame(tab).unwrap().unwrap();
+        assert_eq!(stale.view_generation(), current.view_generation());
+        assert_eq!(stale.request_id(), current.request_id());
+        assert_ne!(stale, current);
+
+        assert!(matches!(
+            second.render_frame(stale, Viewport::new(640, 480)),
+            Err(EngineHostError::StaleFrameRequest { .. })
+        ));
+        assert!(matches!(
+            second.complete_frame(stale),
+            Err(EngineHostError::StaleFrameRequest { .. })
+        ));
+        assert!(matches!(
+            second.discard_frame(stale),
+            Err(EngineHostError::StaleFrameRequest { .. })
+        ));
+        second.render_frame(current, Viewport::new(640, 480)).unwrap();
+        second.complete_frame(current).unwrap();
+        first.discard_frame(stale).unwrap();
+    }
+
+    #[test]
+    fn foreign_navigation_request_cannot_poll_or_cancel_another_host() {
+        let tab = initial_tab();
+        let (mut first, _) = engine_host_with_fixture(None);
+        let (mut second, stats) = engine_host_with_fixture(None);
+        first.create_view(tab).unwrap();
+        second.create_view(tab).unwrap();
+        let stale = first
+            .begin_navigation(tab, "https://first.example/")
+            .unwrap()
+            .unwrap();
+        let current = second
+            .begin_navigation(tab, "https://second.example/")
+            .unwrap()
+            .unwrap();
+        assert_eq!(stale.view_generation(), current.view_generation());
+        assert_eq!(stale.navigation_id(), current.navigation_id());
+        assert_ne!(stale, current);
+
+        assert_eq!(
+            second.poll_navigation(stale).unwrap(),
+            EngineNavigationPoll::Stale
+        );
+        assert!(!second.cancel_navigation(stale).unwrap());
+        assert_eq!(stats.lock().unwrap().polls, 0);
+        assert_eq!(stats.lock().unwrap().cancels, 0);
+        assert!(matches!(
+            second.poll_navigation(current).unwrap(),
+            EngineNavigationPoll::Committed { .. }
+        ));
+        assert!(first.cancel_navigation(stale).unwrap());
+    }
+
+    #[test]
+    fn local_document_load_retires_committed_context_even_if_pending_cancel_fails() {
+        for internal in [false, true] {
+            let tab = initial_tab();
+            let stats = Arc::new(Mutex::new(FixtureNetworkStats::default()));
+            let network = FixtureNetwork::new(None, true, Arc::clone(&stats));
+            let mut host = EngineHost::with_network(Some(Box::new(network))).unwrap();
+            host.create_view(tab).unwrap();
+
+            let committed = host
+                .begin_navigation(tab, "https://committed.example/")
+                .unwrap()
+                .unwrap();
+            assert!(matches!(
+                host.poll_navigation(committed).unwrap(),
+                EngineNavigationPoll::Committed { .. }
+            ));
+            host.begin_navigation(tab, "https://pending.example/")
+                .unwrap()
+                .unwrap();
+
+            let result = if internal {
+                host.load_internal_page(tab, EngineInternalPage::Start)
+                    .map(|_| ())
+            } else {
+                host.load_local_html(tab, "<p>local</p>")
+            };
+            assert!(matches!(result, Err(EngineHostError::Host(_))));
+            assert_eq!(host.host.active_navigation_contexts(), 0);
+            assert_eq!(host.host.active_capabilities(), 0);
+            assert_eq!(host.host.active_network_operations(), 0);
+            assert_eq!(host.committed_document_authority(tab).unwrap(), None);
+            assert_eq!(host.committed_internal_page_authority(tab).unwrap(), None);
+        }
     }
 
     #[test]
