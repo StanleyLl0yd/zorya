@@ -113,13 +113,13 @@ After those guards pass, the publication workflow:
 6. packages with the same source-controlled packager and verifies the ZIP digest, extracted executable, native smoke, provenance and third-party license index;
 7. uploads only the verified ZIP and SHA-256 file as an internal workflow artifact;
 8. in a separate least-privilege job with OIDC attestation permission, downloads and re-verifies those exact files and creates GitHub artifact attestations;
-9. in a separate publication job with `contents: write`, downloads the already-built artifacts, verifies their checksum and attestations, re-checks that the source commit is still current `main`, and refuses an existing tag/release;
-10. creates the `v<version>` Git tag and GitHub prerelease without rebuilding product code under a write-capable token;
-11. verifies that the published prerelease contains both required assets.
+9. in a separate publication job with `contents: write`, downloads the already-built artifacts, verifies their checksum and attestations, re-checks that the source commit is still current `main`, and establishes absence of the requested tag/release through successful queries (a query failure is not absence);
+10. creates the immutable `v<version>` Git reference through the create-only GitHub API, verifies its exact source commit and re-checks current `main`, then creates the prerelease using that verified existing tag, without rebuilding product code under a write-capable token;
+11. verifies the published tag still resolves to the exact source commit and the prerelease contains both required assets.
 
 The build job never receives `contents: write`. The attestation job does not check out or execute repository code and is the only release job with `id-token: write`/`attestations: write`.
 
-Do not create the public version tag manually before this workflow runs. The tag is a publication result, not an input that bypasses the publication gate.
+Do not create the public version tag manually before this workflow runs. The tag is a publication result, not an input that bypasses the publication gate. If publication fails after creating the immutable tag, retain it and stop; ordinary retries must not reuse it, delete it or move it. Recovery requires separately reviewed authorization and verification of the exact tag, candidate and artifacts, or a new version.
 
 ## Signing and installer status
 

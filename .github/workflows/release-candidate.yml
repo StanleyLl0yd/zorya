@@ -5,6 +5,7 @@ on:
     paths:
       - ".github/scripts/package-release.ps1"
       - ".github/scripts/smoke-address-navigation.ps1"
+      - ".github/scripts/smoke-bookmark-toggle.ps1"
       - ".github/workflows/release-candidate.yml"
       - ".github/workflows/release.yml"
       - "Cargo.lock"
