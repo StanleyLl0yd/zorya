@@ -1,8 +1,7 @@
 use crate::{
     BookmarkId, BookmarksSnapshot, BrowserWindow, BrowserWindowId, BrowsingHistorySnapshot,
-    BrowsingHistoryVisitId,
-    ColorSchemePreference, PresentationGeneration, ProfileCatalogEntry, ProfileId,
-    ProfileStorageId, ReloadControl, TabCycleDirection, TabId,
+    BrowsingHistoryVisitId, ColorSchemePreference, PresentationGeneration, ProfileCatalogEntry,
+    ProfileId, ProfileStorageId, ReloadControl, TabCycleDirection, TabId,
 };
 
 pub(crate) const HEADER_HEIGHT: u32 = 152;
@@ -297,7 +296,11 @@ impl WindowClosePrompt {
 
     pub(crate) fn matches(&self, window: &BrowserWindow) -> bool {
         self.window == window.id()
-            && self.tabs.iter().copied().eq(window.tabs().iter().map(|tab| tab.id()))
+            && self
+                .tabs
+                .iter()
+                .copied()
+                .eq(window.tabs().iter().map(|tab| tab.id()))
     }
 
     fn buttons(&self, width: u32) -> [ChromeButton; 3] {
@@ -1043,7 +1046,8 @@ impl ChromeFrame {
         for button in &mut self.buttons {
             button.enabled = false;
         }
-        self.buttons.extend(prompt.buttons(self.layout.logical_width()));
+        self.buttons
+            .extend(prompt.buttons(self.layout.logical_width()));
     }
 
     pub(crate) fn hit(&self, x: f64, y: f64) -> Option<ChromeAction> {

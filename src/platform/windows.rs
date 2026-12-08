@@ -1642,7 +1642,11 @@ impl NativeShell {
         }
         self.request_window_close(event_loop)?;
         if self.shutdown_requested
-            || self.close_window_prompt.as_ref().map(|(_, prompt)| prompt.id) != Some(id)
+            || self
+                .close_window_prompt
+                .as_ref()
+                .map(|(_, prompt)| prompt.id)
+                != Some(id)
         {
             return Err("repeated window close changed the pending confirmation".into());
         }
@@ -4720,11 +4724,18 @@ impl NativeShell {
             ChromeAction::CloseTab => self.start_close_tab(event_loop),
             ChromeAction::ConfirmWindowClose(_) | ChromeAction::CancelWindowClose(_) => Ok(()),
             ChromeAction::ToggleCloseConfirmation(expected) => {
-                if self.library.is_some_and(|selection| selection.kind == LibraryKind::Profiles)
-                    && self.current_chrome_layout().is_some_and(|layout| layout.profile_management)
-                    && self.profile_runtime.active_profile().is_some_and(|profile| {
-                        profile.settings().confirm_close_multiple_tabs() == expected
-                    })
+                if self
+                    .library
+                    .is_some_and(|selection| selection.kind == LibraryKind::Profiles)
+                    && self
+                        .current_chrome_layout()
+                        .is_some_and(|layout| layout.profile_management)
+                    && self
+                        .profile_runtime
+                        .active_profile()
+                        .is_some_and(|profile| {
+                            profile.settings().confirm_close_multiple_tabs() == expected
+                        })
                 {
                     self.profile_runtime
                         .active_settings_mut(pending.profile)
@@ -6433,10 +6444,15 @@ impl NativeShell {
     }
 
     fn close_window_prompt_current(&self) -> bool {
-        self.close_window_prompt.as_ref().is_some_and(|(profile, prompt)| {
-            self.active_profile_id().ok() == Some(*profile)
-                && self.browser.window(self.browser_window).is_some_and(|window| prompt.matches(window))
-        })
+        self.close_window_prompt
+            .as_ref()
+            .is_some_and(|(profile, prompt)| {
+                self.active_profile_id().ok() == Some(*profile)
+                    && self
+                        .browser
+                        .window(self.browser_window)
+                        .is_some_and(|window| prompt.matches(window))
+            })
     }
 
     fn reconcile_close_window_prompt(&mut self) {
@@ -6493,7 +6509,10 @@ impl NativeShell {
                 self.chrome_context() == Some((frame.profile, frame.tab, frame.generation))
                     && self.current_chrome_layout() == Some(frame.layout)
                     && frame.close_window_prompt == Some(prompt.id)
-                    && frame.buttons.iter().any(|button| button.enabled && button.action == action)
+                    && frame
+                        .buttons
+                        .iter()
+                        .any(|button| button.enabled && button.action == action)
             })
         {
             return Ok(());
