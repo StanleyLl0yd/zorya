@@ -2,7 +2,7 @@ use super::RunMode;
 use super::chrome_layout::{
     AddressCursor, AddressKey, ChromeAction, ChromeFrame, ChromeLayout, LibraryChrome,
     LibraryEntryId, LibraryKind, LibrarySelection, ProfileChrome, ProfileNameEditor,
-    ProfileNameTarget,
+    ProfileNameTarget, WindowClosePrompt,
 };
 use super::chrome_renderer::ChromeRenderer;
 use crate::async_lifecycle::{
@@ -799,6 +799,8 @@ struct NativeShell {
     library: Option<LibrarySelection>,
     cursor_position: Option<(f64, f64)>,
     pending_chrome_action: Option<PendingChromeAction>,
+    close_window_prompt: Option<(ProfileId, WindowClosePrompt)>,
+    close_window_prompt_sequence: u64,
     pending_chrome_frame: Option<ChromeFrame>,
     presented_chrome: Option<ChromeFrame>,
     presented_document: Option<EngineCommittedDocumentAuthority>,
@@ -809,6 +811,7 @@ struct NativeShell {
     restored_reload_pending: bool,
     session_restore_smoke_targets: Option<(TabId, TabId, TabId)>,
     session_restore_shortcut_smoke_requested: bool,
+    session_restore_close_smoke_cancelled: bool,
     pending_navigation_cancel: Option<WorkerNavigationTarget>,
     pending_navigation_dispatch: Option<WorkerNavigationTarget>,
     startup_location: Option<String>,
@@ -901,6 +904,8 @@ impl NativeShell {
             library: None,
             cursor_position: None,
             pending_chrome_action: None,
+            close_window_prompt: None,
+            close_window_prompt_sequence: 0,
             pending_chrome_frame: None,
             presented_chrome: None,
             presented_document: None,
@@ -911,6 +916,7 @@ impl NativeShell {
             restored_reload_pending: false,
             session_restore_smoke_targets: None,
             session_restore_shortcut_smoke_requested: false,
+            session_restore_close_smoke_cancelled: false,
             pending_navigation_cancel: None,
             pending_navigation_dispatch: None,
             startup_location,
@@ -1372,8 +1378,7 @@ impl NativeShell {
                 {
                     return Err("numbered tab shortcut did not present the exact target".into());
                 }
-                self.shutdown(event_loop);
-                return Ok(());
+                return self.run_window_close_confirmation_smoke(event_loop);
             }
             if self.tab == first {
                 if !self.materialized_tabs.contains(&first)
@@ -1612,6 +1617,55 @@ impl NativeShell {
         }
 
         self.shutdown(event_loop);
+        Ok(())
+    }
+
+    fn run_window_close_confirmation_smoke(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+    ) -> Result<(), String> {
+        let Some((_, prompt)) = &self.close_window_prompt else {
+            self.request_window_close(event_loop)?;
+            if self.close_window_prompt.is_none() || self.shutdown_requested {
+                return Err("multi-tab close did not request confirmation".into());
+            }
+            return Ok(());
+        };
+        let id = prompt.id;
+        if !self
+            .presented_chrome
+            .as_ref()
+            .is_some_and(|frame| frame.close_window_prompt == Some(id))
+        {
+            self.redraw_chrome();
+            return Ok(());
+        }
+        self.request_window_close(event_loop)?;
+        if self.shutdown_requested
+            || self
+                .close_window_prompt
+                .as_ref()
+                .map(|(_, prompt)| prompt.id)
+                != Some(id)
+        {
+            return Err("repeated window close changed the pending confirmation".into());
+        }
+        if !self.session_restore_close_smoke_cancelled {
+            self.click_library_smoke_button(event_loop, ChromeAction::CancelWindowClose(id))?;
+            if self.shutdown_requested || self.close_window_prompt.is_some() {
+                return Err("cancel did not preserve the multi-tab window".into());
+            }
+            self.session_restore_close_smoke_cancelled = true;
+            self.queue_chrome_action(event_loop, ChromeAction::ConfirmWindowClose(id))?;
+            if self.shutdown_requested {
+                return Err("stale close confirmation shut down the window".into());
+            }
+            return Ok(());
+        }
+        self.click_library_smoke_button(event_loop, ChromeAction::ConfirmWindowClose(id))?;
+        if !self.shutdown_requested {
+            return Err("confirmed multi-tab close did not start graceful shutdown".into());
+        }
         Ok(())
     }
 
@@ -3537,7 +3591,8 @@ impl NativeShell {
             self.needs_redraw = true;
             return Ok(());
         };
-        let chrome = ChromeFrame::new(
+        self.reconcile_close_window_prompt();
+        let mut chrome = ChromeFrame::new(
             self.browser
                 .window(self.browser_window)
                 .ok_or_else(|| "browser window is unavailable".to_string())?,
@@ -3549,6 +3604,9 @@ impl NativeShell {
         )
         .filter(|frame| frame.tab == permit.tab())
         .ok_or_else(|| "browser chrome does not match the authorized frame".to_string())?;
+        if let Some((_, prompt)) = &self.close_window_prompt {
+            chrome.show_window_close_prompt(prompt);
+        }
 
         let target = self
             .requests
@@ -4153,6 +4211,7 @@ impl NativeShell {
                 active: active.storage_id(),
                 name: active.metadata().display_name().as_str(),
                 preference: active.settings().color_scheme(),
+                confirm_close_multiple: active.settings().confirm_close_multiple_tabs(),
                 entries: &self.profile_catalog,
                 revision: self.profile_catalog_revision,
                 unavailable: self.profile_unavailable,
@@ -4557,6 +4616,14 @@ impl NativeShell {
         event_loop: &ActiveEventLoop,
         action: ChromeAction,
     ) -> Result<(), String> {
+        if self.close_window_prompt.is_some()
+            || matches!(
+                action,
+                ChromeAction::ConfirmWindowClose(_) | ChromeAction::CancelWindowClose(_)
+            )
+        {
+            return self.handle_window_close_action(event_loop, action);
+        }
         let Some((profile, tab, generation)) = self.chrome_context() else {
             return Ok(());
         };
@@ -4603,7 +4670,9 @@ impl NativeShell {
         event_loop: &ActiveEventLoop,
         pending: PendingChromeAction,
     ) -> Result<(), String> {
-        if self.chrome_context() != Some((pending.profile, pending.tab, pending.generation)) {
+        if self.close_window_prompt.is_some()
+            || self.chrome_context() != Some((pending.profile, pending.tab, pending.generation))
+        {
             return Ok(());
         }
         let action = pending.action;
@@ -4653,6 +4722,31 @@ impl NativeShell {
             }
             ChromeAction::NewTab => self.start_new_tab(),
             ChromeAction::CloseTab => self.start_close_tab(event_loop),
+            ChromeAction::ConfirmWindowClose(_) | ChromeAction::CancelWindowClose(_) => Ok(()),
+            ChromeAction::ToggleCloseConfirmation(expected) => {
+                if self
+                    .library
+                    .is_some_and(|selection| selection.kind == LibraryKind::Profiles)
+                    && self
+                        .current_chrome_layout()
+                        .is_some_and(|layout| layout.profile_management)
+                    && self
+                        .profile_runtime
+                        .active_profile()
+                        .is_some_and(|profile| {
+                            profile.settings().confirm_close_multiple_tabs() == expected
+                        })
+                {
+                    self.profile_runtime
+                        .active_settings_mut(pending.profile)
+                        .map_err(|error| error.to_string())?
+                        .set_confirm_close_multiple_tabs(!expected)
+                        .map_err(|error| error.to_string())?;
+                    self.drive_settings_save(ProfileSettingsSaveUrgency::Normal)?;
+                    self.redraw_chrome();
+                }
+                Ok(())
+            }
             ChromeAction::Back => self.handle_browser_command(BrowserCommand::Back),
             ChromeAction::Forward => self.handle_browser_command(BrowserCommand::Forward),
             ChromeAction::Reload | ChromeAction::Stop => {
@@ -4737,6 +4831,7 @@ impl NativeShell {
             || delta_y == 0.0
             || self.address_cursor.is_some()
             || self.profile_name_editor.is_some()
+            || self.close_window_prompt.is_some()
             || self.pending_chrome_action.is_some()
             || self.pending_navigation_targets.contains_key(&self.tab)
             || !self.modifiers.is_empty()
@@ -5078,6 +5173,17 @@ impl NativeShell {
     ) -> Result<(), String> {
         if is_synthetic || event.state != ElementState::Pressed || self.chrome_context().is_none() {
             return Ok(());
+        }
+        if let Some((_, prompt)) = &self.close_window_prompt {
+            if event.repeat || !self.modifiers.is_empty() {
+                return Ok(());
+            }
+            let action = match event.logical_key {
+                Key::Named(NamedKey::Enter) => ChromeAction::ConfirmWindowClose(prompt.id),
+                Key::Named(NamedKey::Escape) => ChromeAction::CancelWindowClose(prompt.id),
+                _ => return Ok(()),
+            };
+            return self.queue_chrome_action(event_loop, action);
         }
         if self.pending_chrome_action.is_some() {
             return Ok(());
@@ -6337,10 +6443,98 @@ impl NativeShell {
         }
     }
 
+    fn close_window_prompt_current(&self) -> bool {
+        self.close_window_prompt
+            .as_ref()
+            .is_some_and(|(profile, prompt)| {
+                self.active_profile_id().ok() == Some(*profile)
+                    && self
+                        .browser
+                        .window(self.browser_window)
+                        .is_some_and(|window| prompt.matches(window))
+            })
+    }
+
+    fn reconcile_close_window_prompt(&mut self) {
+        if self.close_window_prompt.is_some() && !self.close_window_prompt_current() {
+            self.close_window_prompt = None;
+            self.redraw_chrome();
+        }
+    }
+
+    fn request_window_close(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
+        if self.shutdown_requested || self.close_window_prompt_current() {
+            return Ok(());
+        }
+        let window = self
+            .browser
+            .window(self.browser_window)
+            .ok_or_else(|| "browser window is unavailable".to_string())?;
+        let active = self.profile_runtime.active_profile();
+        let enabled = active.is_none_or(|profile| profile.settings().confirm_close_multiple_tabs());
+        if !enabled || window.tabs().len() <= 1 {
+            self.shutdown(event_loop);
+            return Ok(());
+        }
+        let Some(profile) = active.map(|profile| profile.id()) else {
+            return Ok(());
+        };
+        let id = self
+            .close_window_prompt_sequence
+            .checked_add(1)
+            .ok_or_else(|| "window close confirmation identity exhausted".to_string())?;
+        let Some(prompt) = WindowClosePrompt::new(id, window, enabled) else {
+            return Ok(());
+        };
+        self.close_window_prompt_sequence = id;
+        self.close_window_prompt = Some((profile, prompt));
+        self.pending_chrome_action = None;
+        self.pending_scroll = None;
+        self.cancel_profile_name();
+        self.cancel_address_edit()?;
+        self.redraw_chrome();
+        Ok(())
+    }
+
+    fn handle_window_close_action(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        action: ChromeAction,
+    ) -> Result<(), String> {
+        let Some((_, prompt)) = &self.close_window_prompt else {
+            return Ok(());
+        };
+        if !self.close_window_prompt_current()
+            || !self.presented_chrome.as_ref().is_some_and(|frame| {
+                self.chrome_context() == Some((frame.profile, frame.tab, frame.generation))
+                    && self.current_chrome_layout() == Some(frame.layout)
+                    && frame.close_window_prompt == Some(prompt.id)
+                    && frame
+                        .buttons
+                        .iter()
+                        .any(|button| button.enabled && button.action == action)
+            })
+        {
+            return Ok(());
+        }
+        match action {
+            ChromeAction::ConfirmWindowClose(id) if id == prompt.id => {
+                self.shutdown(event_loop);
+            }
+            ChromeAction::CancelWindowClose(id) if id == prompt.id => {
+                self.close_window_prompt = None;
+                self.redraw_chrome();
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     fn begin_shutdown(&mut self) {
         if self.shutdown_requested {
             return;
         }
+        self.close_window_prompt = None;
         self.profile_name_editor = None;
         if self
             .pending_profile_catalog_discovery
@@ -6477,6 +6671,7 @@ impl ApplicationHandler<WorkerEvent> for NativeShell {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         if !self.shutdown_requested {
+            self.reconcile_close_window_prompt();
             if let Err(error) = self.drive_profile_mutation() {
                 self.fail(event_loop, error);
                 return;
@@ -6561,7 +6756,11 @@ impl ApplicationHandler<WorkerEvent> for NativeShell {
         }
 
         match event {
-            WindowEvent::CloseRequested => self.shutdown(event_loop),
+            WindowEvent::CloseRequested => {
+                if let Err(error) = self.request_window_close(event_loop) {
+                    self.fail(event_loop, error);
+                }
+            }
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.modifiers = modifiers.state();
             }

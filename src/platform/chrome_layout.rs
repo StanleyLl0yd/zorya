@@ -1,7 +1,7 @@
 use crate::{
-    BookmarkId, BookmarksSnapshot, BrowserWindow, BrowsingHistorySnapshot, BrowsingHistoryVisitId,
-    ColorSchemePreference, PresentationGeneration, ProfileCatalogEntry, ProfileId,
-    ProfileStorageId, ReloadControl, TabCycleDirection, TabId,
+    BookmarkId, BookmarksSnapshot, BrowserWindow, BrowserWindowId, BrowsingHistorySnapshot,
+    BrowsingHistoryVisitId, ColorSchemePreference, PresentationGeneration, ProfileCatalogEntry,
+    ProfileId, ProfileStorageId, ReloadControl, TabCycleDirection, TabId,
 };
 
 pub(crate) const HEADER_HEIGHT: u32 = 152;
@@ -142,6 +142,9 @@ pub(crate) enum ChromeAction {
     MoveTab(TabCycleDirection),
     NewTab,
     CloseTab,
+    ConfirmWindowClose(u64),
+    CancelWindowClose(u64),
+    ToggleCloseConfirmation(bool),
     Back,
     Forward,
     Reload,
@@ -274,6 +277,58 @@ pub(crate) struct ChromeButton {
     pub(crate) label: String,
     pub(crate) enabled: bool,
     pub(crate) selected: bool,
+}
+
+pub(crate) struct WindowClosePrompt {
+    pub(crate) id: u64,
+    window: BrowserWindowId,
+    tabs: Vec<TabId>,
+}
+
+impl WindowClosePrompt {
+    pub(crate) fn new(id: u64, window: &BrowserWindow, enabled: bool) -> Option<Self> {
+        (enabled && window.tabs().len() > 1).then(|| Self {
+            id,
+            window: window.id(),
+            tabs: window.tabs().iter().map(|tab| tab.id()).collect(),
+        })
+    }
+
+    pub(crate) fn matches(&self, window: &BrowserWindow) -> bool {
+        self.window == window.id()
+            && self
+                .tabs
+                .iter()
+                .copied()
+                .eq(window.tabs().iter().map(|tab| tab.id()))
+    }
+
+    fn buttons(&self, width: u32) -> [ChromeButton; 3] {
+        let half = width / 2;
+        [
+            ChromeButton {
+                rect: ChromeRect::new(4, 90, width - 8, 26),
+                action: ChromeAction::CancelWindowClose(self.id),
+                label: format!("Close window with {} tabs?", self.tabs.len()),
+                enabled: false,
+                selected: false,
+            },
+            ChromeButton {
+                rect: ChromeRect::new(4, 122, half - 6, 26),
+                action: ChromeAction::CancelWindowClose(self.id),
+                label: "Cancel (Esc)".to_owned(),
+                enabled: true,
+                selected: false,
+            },
+            ChromeButton {
+                rect: ChromeRect::new(half + 2, 122, width - half - 6, 26),
+                action: ChromeAction::ConfirmWindowClose(self.id),
+                label: "Close (Enter)".to_owned(),
+                enabled: true,
+                selected: false,
+            },
+        ]
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -435,6 +490,7 @@ pub(crate) struct ProfileChrome<'a> {
     pub(crate) active: ProfileStorageId,
     pub(crate) name: &'a str,
     pub(crate) preference: ColorSchemePreference,
+    pub(crate) confirm_close_multiple: bool,
     pub(crate) entries: &'a [ProfileCatalogEntry],
     pub(crate) revision: u64,
     pub(crate) unavailable: bool,
@@ -449,6 +505,7 @@ pub(crate) struct LibraryChrome {
     pub(crate) bookmarked: Option<bool>,
     profile_name: String,
     preference: ColorSchemePreference,
+    confirm_close_multiple: bool,
     profile_unavailable: bool,
     profile_revision: u64,
     editor: Option<ProfileNameEditor>,
@@ -482,6 +539,7 @@ impl LibraryChrome {
             bookmarked,
             profile_name: profile.name.to_owned(),
             preference: profile.preference,
+            confirm_close_multiple: profile.confirm_close_multiple,
             profile_unavailable: profile.unavailable,
             profile_revision: profile.revision,
             editor: profile.editor.cloned(),
@@ -630,6 +688,7 @@ pub(crate) struct ChromeFrame {
     pub(crate) generation: PresentationGeneration,
     pub(crate) tab: TabId,
     pub(crate) buttons: Vec<ChromeButton>,
+    pub(crate) close_window_prompt: Option<u64>,
     pub(crate) address_rect: ChromeRect,
     pub(crate) address: String,
     pub(crate) editing: bool,
@@ -922,10 +981,21 @@ impl ChromeFrame {
                         revision: library.profile_revision,
                     };
                     add(
-                        ChromeRect::new(4, y, width - 8, 26),
+                        ChromeRect::new(4, y, width - 210, 26),
                         ChromeAction::EditProfileName(target),
                         "New profile",
                         library.allows_profile_name(target),
+                        false,
+                    );
+                    add(
+                        ChromeRect::new(width - 202, y, 198, 26),
+                        ChromeAction::ToggleCloseConfirmation(library.confirm_close_multiple),
+                        if library.confirm_close_multiple {
+                            "Confirm close: On"
+                        } else {
+                            "Confirm close: Off"
+                        },
+                        true,
                         false,
                     );
                 }
@@ -956,6 +1026,7 @@ impl ChromeFrame {
             generation,
             tab,
             buttons,
+            close_window_prompt: None,
             address_rect,
             address,
             editing: cursor.is_some(),
@@ -969,9 +1040,19 @@ impl ChromeFrame {
         })
     }
 
+    pub(crate) fn show_window_close_prompt(&mut self, prompt: &WindowClosePrompt) {
+        self.close_window_prompt = Some(prompt.id);
+        self.buttons.retain(|button| button.rect.y < 90);
+        for button in &mut self.buttons {
+            button.enabled = false;
+        }
+        self.buttons
+            .extend(prompt.buttons(self.layout.logical_width()));
+    }
+
     pub(crate) fn hit(&self, x: f64, y: f64) -> Option<ChromeAction> {
         let (x, y) = self.layout.point(x, y)?;
-        if self.address_rect.contains(x, y) {
+        if self.close_window_prompt.is_none() && self.address_rect.contains(x, y) {
             return Some(ChromeAction::FocusAddress);
         }
         self.buttons
@@ -991,11 +1072,40 @@ mod tests {
             active: ProfileStorageId::from_raw(1).unwrap(),
             name: "Default",
             preference: ColorSchemePreference::System,
+            confirm_close_multiple: true,
             entries: &[],
             revision: 1,
             unavailable: false,
             editor: None,
         }
+    }
+
+    #[test]
+    fn window_close_prompt_requires_exact_tab_identities_and_window() {
+        let mut app = BrowserApp::bootstrap().unwrap();
+        let id = app.windows().next().unwrap().id();
+        let window = app.window(id).unwrap();
+        assert!(WindowClosePrompt::new(1, window, true).is_none());
+        let second = app.create_tab(id).unwrap();
+        let window = app.window(id).unwrap();
+        assert!(WindowClosePrompt::new(1, window, false).is_none());
+        let prompt = WindowClosePrompt::new(1, window, true).unwrap();
+        assert!(prompt.matches(window));
+        let buttons = prompt.buttons(MIN_WIDTH);
+        assert_eq!(buttons[0].label, "Close window with 2 tabs?");
+        assert!(!buttons[0].enabled);
+        assert_eq!(buttons[1].action, ChromeAction::CancelWindowClose(1));
+        assert_eq!(buttons[2].action, ChromeAction::ConfirmWindowClose(1));
+        assert!(buttons[1].enabled && buttons[2].enabled);
+        assert!(buttons.iter().all(|button| {
+            button.rect.x + button.rect.width <= MIN_WIDTH
+                && button.rect.y + button.rect.height <= HEADER_HEIGHT
+        }));
+        let other = app.create_window().unwrap();
+        assert!(!prompt.matches(app.window(other).unwrap()));
+        app.close_tab(id, second).unwrap();
+        app.create_tab(id).unwrap();
+        assert!(!prompt.matches(app.window(id).unwrap()));
     }
 
     #[test]
@@ -1142,6 +1252,7 @@ mod tests {
             active,
             name: "Profile 0",
             preference: ColorSchemePreference::System,
+            confirm_close_multiple: true,
             entries: &entries,
             revision,
             unavailable: false,
