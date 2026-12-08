@@ -1800,12 +1800,16 @@ impl NativeShell {
                         ProfileMutationIntent::Rename(rename) if rename.owned_lock().is_some() => {
                             if self.profile_cycle_smoke_start != Some(storage_id)
                                 || self.profile_cycle_smoke_active_renamed
-                                || !self.profile_runtime.active_profile().is_some_and(|profile| {
-                                    profile.storage_id() == storage_id
-                                        && profile.metadata().display_name().as_str()
-                                            == "Renamed active profile smoke"
-                                })
-                                || self.presentation.content() != WebContentPresentation::Tab(self.tab)
+                                || !self
+                                    .profile_runtime
+                                    .active_profile()
+                                    .is_some_and(|profile| {
+                                        profile.storage_id() == storage_id
+                                            && profile.metadata().display_name().as_str()
+                                                == "Renamed active profile smoke"
+                                    })
+                                || self.presentation.content()
+                                    != WebContentPresentation::Tab(self.tab)
                             {
                                 self.fail(event_loop, "active profile rename changed its context");
                                 return;
@@ -3230,13 +3234,18 @@ impl NativeShell {
             }
             ProfileWorkerCompletion::ProfileRenamed { intent, result } => {
                 let mutation = ProfileMutationIntent::Rename(intent.clone());
-                if !self.pending_profile_mutation.as_ref().is_some_and(|pending| {
-                    pending.submitted && pending.intent == mutation
-                }) {
+                if !self
+                    .pending_profile_mutation
+                    .as_ref()
+                    .is_some_and(|pending| pending.submitted && pending.intent == mutation)
+                {
                     self.finish_profile_mutation(
                         event_loop,
                         mutation,
-                        Err(("profile rename completion has no exact pending request".into(), true)),
+                        Err((
+                            "profile rename completion has no exact pending request".into(),
+                            true,
+                        )),
                     );
                     return;
                 }
@@ -3260,8 +3269,14 @@ impl NativeShell {
                         }
                         let storage_id = metadata.storage_id();
                         if owned {
-                            if !self.profile_runtime.apply_active_profile_rename(&intent, metadata) {
-                                return Err(("active profile rename lost its exact owner".into(), true));
+                            if !self
+                                .profile_runtime
+                                .apply_active_profile_rename(&intent, metadata)
+                            {
+                                return Err((
+                                    "active profile rename lost its exact owner".into(),
+                                    true,
+                                ));
                             }
                             self.update_window_title();
                         }
@@ -4223,8 +4238,7 @@ impl NativeShell {
                     .active_profile()
                     .ok_or_else(|| "active profile is unavailable".to_string())?;
                 let rename = if active.storage_id() == storage_id {
-                    if active.root() != entry.root()
-                        || active.metadata().generation() != generation
+                    if active.root() != entry.root() || active.metadata().generation() != generation
                     {
                         return Ok(());
                     }
