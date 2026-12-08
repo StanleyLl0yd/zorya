@@ -1,7 +1,7 @@
 use super::RunMode;
 use super::chrome_layout::{
     AddressCursor, AddressKey, ChromeAction, ChromeFrame, ChromeLayout, LibraryChrome,
-    LibraryEntryId, LibraryKind, LibrarySelection, ProfileChrome, ProfileNameEditor,
+    LibraryEntryId, LibraryFilter, LibraryKind, LibrarySelection, ProfileChrome, ProfileNameEditor,
     ProfileNameTarget, WindowClosePrompt,
 };
 use super::chrome_renderer::ChromeRenderer;
@@ -750,6 +750,9 @@ struct PendingScroll {
 #[derive(Clone, Copy)]
 enum LibrarySmokeStage {
     Bookmarks,
+    BookmarkFilterMissing,
+    BookmarkFilterCleared,
+    BookmarksFiltered,
     BookmarkNavigation(EngineCommittedDocumentAuthority),
     History,
     HistoryNavigation(EngineCommittedDocumentAuthority),
@@ -800,6 +803,7 @@ struct NativeShell {
     modifiers: ModifiersState,
     address_cursor: Option<AddressCursor>,
     library: Option<LibrarySelection>,
+    library_filter: LibraryFilter,
     cursor_position: Option<(f64, f64)>,
     pending_chrome_action: Option<PendingChromeAction>,
     close_window_prompt: Option<(ProfileId, WindowClosePrompt)>,
@@ -907,6 +911,7 @@ impl NativeShell {
             modifiers: ModifiersState::empty(),
             address_cursor: None,
             library: None,
+            library_filter: LibraryFilter::default(),
             cursor_position: None,
             pending_chrome_action: None,
             close_window_prompt: None,
@@ -1034,6 +1039,7 @@ impl NativeShell {
         self.presented_chrome = None;
         self.presented_document = None;
         self.pending_scroll = None;
+        self.library_filter.reset();
         self.library = None;
         self.profile_name_editor = None;
         self.profile_catalog.clear();
@@ -1955,10 +1961,7 @@ impl NativeShell {
                 }
                 self.profile_unavailable = true;
                 self.profile_catalog.clear();
-                self.library = Some(LibrarySelection {
-                    kind: LibraryKind::Profiles,
-                    page: 0,
-                });
+                self.library = Some(LibrarySelection::new(LibraryKind::Profiles));
                 self.redraw_chrome();
                 return;
             }
@@ -1987,6 +1990,7 @@ impl NativeShell {
         let intent = ProfileCatalogDiscoverIntent::new(self.profiles_root.clone());
         self.profile_unavailable = false;
         self.profile_catalog.clear();
+        self.library_filter.reset();
         self.library = None;
         self.profile_name_editor = None;
         self.pending_scroll = None;
@@ -3210,10 +3214,7 @@ impl NativeShell {
                         Ok(entries) => self.profile_catalog = entries,
                         Err(_) => self.profile_unavailable = true,
                     }
-                    self.library = Some(LibrarySelection {
-                        kind: LibraryKind::Profiles,
-                        page: 0,
-                    });
+                    self.library = Some(LibrarySelection::new(LibraryKind::Profiles));
                     self.pending_scroll = None;
                     self.redraw_chrome();
                     return;
@@ -3715,6 +3716,7 @@ impl NativeShell {
 
     fn enter_native_neutral(&mut self) -> Result<(), String> {
         self.cancel_address_edit()?;
+        self.library_filter.reset();
         self.library = None;
         self.profile_name_editor = None;
         self.profile_catalog.clear();
@@ -4322,10 +4324,12 @@ impl NativeShell {
                 unavailable: self.profile_unavailable,
                 editor: self.profile_name_editor.as_ref(),
             },
+            &self.library_filter,
         ))
     }
 
     fn toggle_library(&mut self, kind: LibraryKind) -> Result<(), String> {
+        self.library_filter.reset();
         if kind == LibraryKind::Profiles
             && !self.library.is_some_and(|selection| selection.kind == kind)
         {
@@ -4339,10 +4343,52 @@ impl NativeShell {
         self.library = if self.library.is_some_and(|selection| selection.kind == kind) {
             None
         } else {
-            Some(LibrarySelection { kind, page: 0 })
+            Some(LibrarySelection::new(kind))
         };
         self.pending_scroll = None;
         self.redraw_chrome();
+        Ok(())
+    }
+
+    fn focus_library_filter(&mut self, selection: LibrarySelection) -> Result<(), String> {
+        if self.library == Some(selection)
+            && selection.kind != LibraryKind::Profiles
+            && self
+                .current_chrome_layout()
+                .is_some_and(|layout| layout.library_filter)
+        {
+            self.library_filter.focus();
+            self.pending_scroll = None;
+            self.redraw_chrome();
+        }
+        Ok(())
+    }
+
+    fn update_library_filter(&mut self) -> Result<(), String> {
+        if let Some(selection) = self.library.as_mut() {
+            self.library_filter.apply(selection)?;
+            self.redraw_chrome();
+        }
+        Ok(())
+    }
+
+    fn blur_library_filter(&mut self) {
+        if self.library_filter.focused {
+            self.library_filter.blur();
+            self.redraw_chrome();
+        }
+    }
+
+    fn clear_library_filter(&mut self, selection: LibrarySelection) -> Result<(), String> {
+        if self.library == Some(selection)
+            && selection.kind != LibraryKind::Profiles
+            && self
+                .current_chrome_layout()
+                .is_some_and(|layout| layout.library_filter)
+        {
+            self.library_filter.reset();
+            self.update_library_filter()?;
+        }
         Ok(())
     }
 
@@ -4454,6 +4500,7 @@ impl NativeShell {
         else {
             return Ok(());
         };
+        self.library_filter.reset();
         self.library = None;
         self.profile_name_editor = None;
         self.profile_catalog.clear();
@@ -4500,6 +4547,7 @@ impl NativeShell {
         let Some(location) = self.library_chrome()?.resolve(action) else {
             return Ok(());
         };
+        self.library_filter.reset();
         self.library = None;
         self.profile_name_editor = None;
         self.pending_scroll = None;
@@ -4591,6 +4639,7 @@ impl NativeShell {
         if self.chrome_context().is_none() {
             return Ok(());
         }
+        self.library_filter.blur();
         self.pending_scroll = None;
         let tab = self
             .browser
@@ -4781,6 +4830,9 @@ impl NativeShell {
             return Ok(());
         }
         let action = pending.action;
+        if !matches!(action, ChromeAction::FocusLibraryFilter(_)) {
+            self.blur_library_filter();
+        }
         if self
             .profile_name_editor
             .as_ref()
@@ -4862,6 +4914,8 @@ impl NativeShell {
                 Ok(())
             }
             ChromeAction::ToggleLibrary(kind) => self.toggle_library(kind),
+            ChromeAction::FocusLibraryFilter(selection) => self.focus_library_filter(selection),
+            ChromeAction::ClearLibraryFilter(selection) => self.clear_library_filter(selection),
             ChromeAction::SelectProfile { storage_id, .. } => {
                 self.select_catalog_profile(action, storage_id)
             }
@@ -4943,6 +4997,7 @@ impl NativeShell {
             }
             self.queue_chrome_action(event_loop, action)?;
         } else if y >= f64::from(frame.layout.header_height()) {
+            self.blur_library_filter();
             self.cancel_address_edit()?;
         }
         Ok(())
@@ -4953,6 +5008,7 @@ impl NativeShell {
             || delta_y == 0.0
             || self.address_cursor.is_some()
             || self.profile_name_editor.is_some()
+            || self.library_filter.focused
             || self.close_window_prompt.is_some()
             || self.pending_chrome_action.is_some()
             || self.pending_navigation_targets.contains_key(&self.tab)
@@ -5055,6 +5111,58 @@ impl NativeShell {
     ) -> Result<(), String> {
         match stage {
             LibrarySmokeStage::Bookmarks
+            | LibrarySmokeStage::BookmarkFilterMissing
+            | LibrarySmokeStage::BookmarkFilterCleared => {
+                let selection = self
+                    .library
+                    .filter(|selection| selection.kind == LibraryKind::Bookmarks)
+                    .ok_or_else(|| "filter smoke has no bookmarks selection".to_string())?;
+                let has_entries = self.library_chrome()?.has_entries();
+                if matches!(stage, LibrarySmokeStage::BookmarkFilterMissing) {
+                    if has_entries
+                        || self.presented_chrome.as_ref().is_none_or(|frame| {
+                            frame.buttons.iter().any(|button| {
+                                matches!(button.action, ChromeAction::OpenLibraryItem { .. })
+                            })
+                        })
+                    {
+                        return Err("filter smoke presented unexpected bookmark matches".into());
+                    }
+                    self.click_library_smoke_button(
+                        event_loop,
+                        ChromeAction::ClearLibraryFilter(selection),
+                    )?;
+                    if !self.library_filter.text().is_empty() {
+                        return Err("filter smoke did not clear the query".into());
+                    }
+                    self.library_smoke_stage = Some(LibrarySmokeStage::BookmarkFilterCleared);
+                } else {
+                    if !has_entries {
+                        return Err("filter smoke lost the saved fixture".into());
+                    }
+                    self.click_library_smoke_button(
+                        event_loop,
+                        ChromeAction::FocusLibraryFilter(selection),
+                    )?;
+                    let missing = matches!(stage, LibrarySmokeStage::Bookmarks);
+                    let query = if missing {
+                        "zorya-smoke-no-match"
+                    } else {
+                        "http://"
+                    };
+                    if !self.library_filter.focused || !self.library_filter.insert(query) {
+                        return Err("filter smoke could not enter a query".into());
+                    }
+                    self.update_library_filter()?;
+                    self.library_smoke_stage = Some(if missing {
+                        LibrarySmokeStage::BookmarkFilterMissing
+                    } else {
+                        LibrarySmokeStage::BookmarksFiltered
+                    });
+                }
+                self.start_frame()
+            }
+            LibrarySmokeStage::BookmarksFiltered
             | LibrarySmokeStage::History
             | LibrarySmokeStage::RemoveHistory
             | LibrarySmokeStage::RemoveBookmark => {
@@ -5065,7 +5173,7 @@ impl NativeShell {
                     .ok_or_else(|| "library smoke has no fixture URL".to_string())?;
                 let runtime = &self.profile_runtime;
                 let (kind, id, revision) = match stage {
-                    LibrarySmokeStage::Bookmarks | LibrarySmokeStage::RemoveBookmark => {
+                    LibrarySmokeStage::BookmarksFiltered | LibrarySmokeStage::RemoveBookmark => {
                         let bookmark = runtime
                             .active_bookmarks(profile)
                             .map_err(|error| error.to_string())?
@@ -5110,7 +5218,7 @@ impl NativeShell {
                     stage,
                     LibrarySmokeStage::RemoveHistory | LibrarySmokeStage::RemoveBookmark
                 ) {
-                    let selection = LibrarySelection { kind, page: 0 };
+                    let selection = LibrarySelection::new(kind);
                     self.click_library_smoke_button(
                         event_loop,
                         ChromeAction::RemoveLibraryItem {
@@ -5165,14 +5273,21 @@ impl NativeShell {
                     self.shutdown(event_loop);
                     return Ok(());
                 }
+                let selection = self
+                    .library
+                    .filter(|selection| selection.kind == kind && selection.page == 0)
+                    .ok_or_else(|| "library smoke lost its selection".to_string())?;
                 self.click_library_smoke_button(
                     event_loop,
                     ChromeAction::OpenLibraryItem {
-                        selection: LibrarySelection { kind, page: 0 },
+                        selection,
                         id,
                         revision,
                     },
                 )?;
+                if !self.library_filter.text().is_empty() || self.library_filter.focused {
+                    return Err("library navigation did not discard the filter".into());
+                }
                 let navigation = self
                     .pending_navigation_targets
                     .get(&self.tab)
@@ -5377,6 +5492,34 @@ impl NativeShell {
             self.redraw_chrome();
             return Ok(());
         }
+        if self.library_filter.focused {
+            if control
+                && !alt
+                && !super_key
+                && !shift
+                && matches!(&event.logical_key, Key::Character(character) if character.as_str().eq_ignore_ascii_case("a"))
+            {
+                self.library_filter.select_all();
+                self.redraw_chrome();
+            } else if !control && !alt && !super_key {
+                let changed = match &event.logical_key {
+                    Key::Named(NamedKey::Enter | NamedKey::Escape) => {
+                        self.library_filter.blur();
+                        self.redraw_chrome();
+                        false
+                    }
+                    Key::Named(NamedKey::Backspace) => self.library_filter.backspace(),
+                    _ => event
+                        .text
+                        .as_deref()
+                        .is_some_and(|text| self.library_filter.insert(text)),
+                };
+                if changed {
+                    self.update_library_filter()?;
+                }
+            }
+            return Ok(());
+        }
         if !super_key && !shift && !event.repeat {
             let focus = match &event.logical_key {
                 Key::Named(NamedKey::F6) => !control && !alt,
@@ -5480,6 +5623,7 @@ impl NativeShell {
                 && event.logical_key == Key::Named(NamedKey::Escape)
             {
                 if self.library.take().is_some() {
+                    self.library_filter.reset();
                     self.profile_catalog.clear();
                     self.profile_unavailable = false;
                     self.pending_scroll = None;
@@ -6970,6 +7114,7 @@ impl ApplicationHandler<WorkerEvent> for NativeShell {
             WindowEvent::MouseWheel { delta, .. } => self.handle_web_wheel(delta),
             WindowEvent::Focused(false) => {
                 self.pending_scroll = None;
+                self.blur_library_filter();
                 self.cancel_profile_name();
                 if let Err(error) = self.cancel_address_edit() {
                     self.fail(event_loop, error);
@@ -6977,6 +7122,18 @@ impl ApplicationHandler<WorkerEvent> for NativeShell {
             }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 self.profile_name_editor = None;
+                self.library_filter.blur();
+                if !self.library_filter.text().is_empty()
+                    && !self
+                        .current_chrome_layout()
+                        .is_some_and(|layout| layout.library_filter)
+                {
+                    self.library_filter.reset();
+                    if let Err(error) = self.update_library_filter() {
+                        self.fail(event_loop, error);
+                        return;
+                    }
+                }
                 self.presented_chrome = None;
                 self.presented_document = None;
                 self.pending_scroll = None;
