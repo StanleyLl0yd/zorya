@@ -48,6 +48,7 @@ pub(crate) struct ChromeLayout {
     pub(crate) scale: u32,
     library_open: bool,
     pub(crate) profile_management: bool,
+    pub(crate) library_filter: bool,
 }
 
 impl ChromeLayout {
@@ -63,20 +64,22 @@ impl ChromeLayout {
                 scale,
                 library_open: false,
                 profile_management: false,
+                library_filter: false,
             })
     }
 
     pub(crate) fn with_library(mut self, open: bool, profiles: bool) -> Self {
         self.library_open = open && self.height > (HEADER_HEIGHT + LIBRARY_HEIGHT) * self.scale;
-        self.profile_management = self.library_open
-            && profiles
+        let extra_row = self.library_open
             && self.height > (HEADER_HEIGHT + LIBRARY_HEIGHT + LIBRARY_ROW_HEIGHT) * self.scale;
+        self.profile_management = extra_row && profiles;
+        self.library_filter = extra_row && !profiles;
         self
     }
 
     pub(crate) const fn header_height(self) -> u32 {
         let library = if self.library_open { LIBRARY_HEIGHT } else { 0 };
-        let management = if self.profile_management {
+        let management = if self.profile_management || self.library_filter {
             LIBRARY_ROW_HEIGHT
         } else {
             0
@@ -126,6 +129,87 @@ pub(crate) enum LibraryKind {
 pub(crate) struct LibrarySelection {
     pub(crate) kind: LibraryKind,
     pub(crate) page: usize,
+    pub(crate) filter_revision: u64,
+}
+
+impl LibrarySelection {
+    pub(crate) const fn new(kind: LibraryKind) -> Self {
+        Self {
+            kind,
+            page: 0,
+            filter_revision: 0,
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct LibraryFilter {
+    text: String,
+    pub(crate) focused: bool,
+    selected: bool,
+    revision: u64,
+}
+
+impl LibraryFilter {
+    pub(crate) fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub(crate) fn reset(&mut self) {
+        self.text.clear();
+        self.blur();
+    }
+
+    pub(crate) fn focus(&mut self) {
+        self.focused = true;
+        self.select_all();
+    }
+
+    pub(crate) fn blur(&mut self) {
+        self.focused = false;
+        self.selected = false;
+    }
+
+    pub(crate) fn select_all(&mut self) {
+        self.selected = !self.text.is_empty();
+    }
+
+    pub(crate) fn backspace(&mut self) -> bool {
+        if self.selected {
+            self.selected = false;
+            let changed = !self.text.is_empty();
+            self.text.clear();
+            changed
+        } else {
+            self.text.pop().is_some()
+        }
+    }
+
+    pub(crate) fn insert(&mut self, input: &str) -> bool {
+        let retained = if self.selected { 0 } else { self.text.len() };
+        if input.is_empty()
+            || !input.bytes().all(|byte| (b' '..=b'~').contains(&byte))
+            || input.len() > 128usize.saturating_sub(retained)
+        {
+            return false;
+        }
+        if self.selected {
+            self.text.clear();
+            self.selected = false;
+        }
+        self.text.push_str(input);
+        true
+    }
+
+    pub(crate) fn apply(&mut self, selection: &mut LibrarySelection) -> Result<(), String> {
+        self.revision = self
+            .revision
+            .checked_add(1)
+            .ok_or_else(|| "library filter revision exhausted".to_string())?;
+        selection.page = 0;
+        selection.filter_revision = self.revision;
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,6 +237,8 @@ pub(crate) enum ChromeAction {
     FocusAddress,
     SubmitAddress,
     ToggleLibrary(LibraryKind),
+    FocusLibraryFilter(LibrarySelection),
+    ClearLibraryFilter(LibrarySelection),
     LibraryPage {
         selection: LibrarySelection,
         forward: bool,
@@ -510,6 +596,9 @@ pub(crate) struct LibraryChrome {
     profile_unavailable: bool,
     profile_revision: u64,
     editor: Option<ProfileNameEditor>,
+    filter_label: String,
+    filter_focused: bool,
+    filter_nonempty: bool,
 }
 
 impl LibraryChrome {
@@ -519,6 +608,7 @@ impl LibraryChrome {
         history: (&BrowsingHistorySnapshot, u64),
         bookmarks: (&BookmarksSnapshot, u64),
         profile: ProfileChrome<'_>,
+        filter: &LibraryFilter,
     ) -> Self {
         let bookmarked = window
             .active_tab()
@@ -544,6 +634,13 @@ impl LibraryChrome {
             profile_unavailable: profile.unavailable,
             profile_revision: profile.revision,
             editor: profile.editor.cloned(),
+            filter_label: if filter.selected {
+                format!("All: {}", filter.text())
+            } else {
+                format!("Filter: {}", filter.text())
+            },
+            filter_focused: filter.focused,
+            filter_nonempty: !filter.text().is_empty(),
         };
         let Some(selection) = selection else {
             return result;
@@ -564,38 +661,44 @@ impl LibraryChrome {
         };
         let count = match selection.kind {
             LibraryKind::History => {
-                for visit in history
-                    .0
-                    .visits()
-                    .iter()
-                    .rev()
-                    .skip(offset)
-                    .take(LIBRARY_ROWS)
-                {
-                    add(
-                        LibraryEntryId::Visit(visit.id()),
-                        history.1,
-                        visit.location(),
-                    );
+                let mut count = 0;
+                for visit in history.0.visits().iter().rev() {
+                    if !visit.location().contains(filter.text()) {
+                        continue;
+                    }
+                    if count >= offset && count - offset < LIBRARY_ROWS {
+                        add(
+                            LibraryEntryId::Visit(visit.id()),
+                            history.1,
+                            visit.location(),
+                        );
+                    }
+                    count += 1;
+                    if count > offset.saturating_add(LIBRARY_ROWS) {
+                        break;
+                    }
                 }
-                history.0.len()
+                count
             }
             LibraryKind::Bookmarks => {
-                for bookmark in bookmarks
-                    .0
-                    .bookmarks()
-                    .iter()
-                    .rev()
-                    .skip(offset)
-                    .take(LIBRARY_ROWS)
-                {
-                    add(
-                        LibraryEntryId::Bookmark(bookmark.id()),
-                        bookmarks.1,
-                        bookmark.location(),
-                    );
+                let mut count = 0;
+                for bookmark in bookmarks.0.bookmarks().iter().rev() {
+                    if !bookmark.location().contains(filter.text()) {
+                        continue;
+                    }
+                    if count >= offset && count - offset < LIBRARY_ROWS {
+                        add(
+                            LibraryEntryId::Bookmark(bookmark.id()),
+                            bookmarks.1,
+                            bookmark.location(),
+                        );
+                    }
+                    count += 1;
+                    if count > offset.saturating_add(LIBRARY_ROWS) {
+                        break;
+                    }
                 }
-                bookmarks.0.len()
+                count
             }
             LibraryKind::Profiles => {
                 let complete = profile
@@ -952,6 +1055,33 @@ impl ChromeFrame {
                     );
                 }
             }
+            if layout.library_filter && selection.kind != LibraryKind::Profiles {
+                let y = HEADER_HEIGHT + LIBRARY_HEIGHT;
+                let field_width = width - 88;
+                let cells = field_width.saturating_sub(12) as usize / CELL_WIDTH;
+                let label = if library.filter_focused && library.filter_label.len() > cells {
+                    format!(
+                        "...{}",
+                        &library.filter_label[library.filter_label.len() - cells.saturating_sub(3)..]
+                    )
+                } else {
+                    clipped(&library.filter_label, cells)
+                };
+                add(
+                    ChromeRect::new(4, y, field_width, 26),
+                    ChromeAction::FocusLibraryFilter(selection),
+                    &label,
+                    true,
+                    library.filter_focused,
+                );
+                add(
+                    ChromeRect::new(width - 80, y, 76, 26),
+                    ChromeAction::ClearLibraryFilter(selection),
+                    "Clear",
+                    library.filter_nonempty,
+                    false,
+                );
+            }
             if layout.profile_management && selection.kind == LibraryKind::Profiles {
                 let y = HEADER_HEIGHT + LIBRARY_HEIGHT;
                 if let Some(editor) = &library.editor {
@@ -1157,16 +1287,14 @@ mod tests {
                 .unwrap();
         }
         let bookmarks = BookmarksSnapshot::default();
-        let selection = LibrarySelection {
-            kind: LibraryKind::History,
-            page: 0,
-        };
+        let selection = LibrarySelection::new(LibraryKind::History);
         let library = LibraryChrome::new(
             window,
             Some(selection),
             (&history, 7),
             (&bookmarks, 9),
             test_profile(),
+            &LibraryFilter::default(),
         );
         assert_eq!(library.entries.len(), LIBRARY_ROWS);
         assert!(library.can_next);
@@ -1203,6 +1331,7 @@ mod tests {
             (&history, 7),
             (&bookmarks, 9),
             test_profile(),
+            &LibraryFilter::default(),
         );
         assert_eq!(library.resolve(first), None);
         assert!(!library.allows_removal(first.removal().unwrap()));
@@ -1221,6 +1350,7 @@ mod tests {
             (&history, 8),
             (&bookmarks, 9),
             test_profile(),
+            &LibraryFilter::default(),
         );
         assert!(!library.entries[0].enabled);
         assert_eq!(library.resolve(library.entries[0].action), None);
@@ -1231,7 +1361,10 @@ mod tests {
         let layout = ChromeLayout::new(1100, 760, 1.0)
             .unwrap()
             .with_library(true, false);
-        assert_eq!(layout.header_height(), HEADER_HEIGHT + LIBRARY_HEIGHT);
+        assert_eq!(
+            layout.header_height(),
+            HEADER_HEIGHT + LIBRARY_HEIGHT + LIBRARY_ROW_HEIGHT
+        );
         assert!(!layout.contains_content(10.0, f64::from(HEADER_HEIGHT)));
         assert!(layout.contains_content(10.0, f64::from(layout.header_height())));
         let short = ChromeLayout::new(1100, HEADER_HEIGHT + 1, 1.0)
@@ -1270,16 +1403,14 @@ mod tests {
             unavailable: false,
             editor: None,
         };
-        let selection = LibrarySelection {
-            kind: LibraryKind::Profiles,
-            page: 0,
-        };
+        let selection = LibrarySelection::new(LibraryKind::Profiles);
         let library = LibraryChrome::new(
             window,
             Some(selection),
             (&history, 0),
             (&bookmarks, 0),
             make_profile(1),
+            &LibraryFilter::default(),
         );
         assert_eq!(library.entries.len(), 3);
         assert!(library.entries[0].selected);
@@ -1312,6 +1443,7 @@ mod tests {
             (&history, 0),
             (&bookmarks, 0),
             make_profile(2),
+            &LibraryFilter::default(),
         );
         assert!(!refreshed.allows_profile_selection(action));
         assert!(!refreshed.allows_profile_name(rename));
@@ -1325,6 +1457,7 @@ mod tests {
             (&history, 0),
             (&bookmarks, 0),
             make_profile(1),
+            &LibraryFilter::default(),
         );
         assert_eq!(next.entries.len(), 2);
         assert!(!next.allows_profile_selection(action));
@@ -1383,6 +1516,107 @@ mod tests {
         assert!(short.library_open);
         assert!(!short.profile_management);
         assert_eq!(short.header_height(), HEADER_HEIGHT + LIBRARY_HEIGHT);
+    }
+
+    #[test]
+    fn library_filter_pages_and_revalidates_exact_visible_entries() {
+        let app = BrowserApp::bootstrap().unwrap();
+        let window = app.windows().next().unwrap();
+        let mut history = BrowsingHistorySnapshot::default();
+        for index in 0..8 {
+            let host = if index % 2 == 0 { "match" } else { "other" };
+            history
+                .record_visit(index, format!("https://{host}.test/{index}"))
+                .unwrap();
+        }
+        let mut bookmarks = BookmarksSnapshot::default();
+        bookmarks.add_bookmark("", "https://match.test/").unwrap();
+        bookmarks.add_bookmark("", "https://other.test/").unwrap();
+        let mut selection = LibrarySelection::new(LibraryKind::History);
+        let mut filter = LibraryFilter::default();
+        let unfiltered = LibraryChrome::new(
+            window,
+            Some(selection),
+            (&history, 1),
+            (&bookmarks, 1),
+            test_profile(),
+            &filter,
+        );
+        let stale = unfiltered.entries[1].action;
+        filter.focus();
+        assert!(filter.insert("match"));
+        filter.apply(&mut selection).unwrap();
+        let filtered = LibraryChrome::new(
+            window,
+            Some(selection),
+            (&history, 1),
+            (&bookmarks, 1),
+            test_profile(),
+            &filter,
+        );
+        assert_eq!(filtered.entries.len(), 3);
+        assert!(filtered.can_next);
+        assert!(filtered.resolve(stale).is_none());
+        assert!(!filtered.allows_removal(stale.removal().unwrap()));
+        assert_eq!(
+            filtered.resolve(filtered.entries[0].action).as_deref(),
+            Some("https://match.test/6")
+        );
+        selection.page = 1;
+        let last = LibraryChrome::new(
+            window,
+            Some(selection),
+            (&history, 1),
+            (&bookmarks, 1),
+            test_profile(),
+            &filter,
+        );
+        assert_eq!(last.entries.len(), 1);
+        assert!(!last.can_next);
+        selection = LibrarySelection::new(LibraryKind::Bookmarks);
+        filter.apply(&mut selection).unwrap();
+        let filtered = LibraryChrome::new(
+            window,
+            Some(selection),
+            (&history, 1),
+            (&bookmarks, 1),
+            test_profile(),
+            &filter,
+        );
+        assert_eq!(filtered.entries.len(), 1);
+        assert_eq!(
+            filtered.resolve(filtered.entries[0].action).as_deref(),
+            Some("https://match.test/")
+        );
+        filter.select_all();
+        assert!(!filter.insert(&"a".repeat(129)));
+        assert_eq!(filter.text(), "match");
+        assert!(filter.insert("missing"));
+        filter.apply(&mut selection).unwrap();
+        let empty = LibraryChrome::new(
+            window,
+            Some(selection),
+            (&history, 1),
+            (&bookmarks, 1),
+            test_profile(),
+            &filter,
+        );
+        assert!(!empty.has_entries());
+        assert!(!empty.can_next);
+        filter.reset();
+        assert!(filter.text().is_empty());
+        assert!(!filter.focused);
+        filter.apply(&mut selection).unwrap();
+        let cleared = LibraryChrome::new(
+            window,
+            Some(selection),
+            (&history, 1),
+            (&bookmarks, 1),
+            test_profile(),
+            &filter,
+        );
+        assert_eq!(cleared.entries.len(), 2);
+        assert!(cleared.resolve(filtered.entries[0].action).is_none());
     }
 
     #[test]
