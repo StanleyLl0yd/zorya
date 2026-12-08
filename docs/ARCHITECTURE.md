@@ -53,6 +53,8 @@ These are not engine-derived caches. Their persistence and lifecycle must be exp
 
 Tab reorder is expressed through stable identities rather than persistent indices: `move_tab_before(tab, anchor)` moves one `TabId` before another, while a missing anchor means move to the end. All target identities are validated before mutation. Reordering changes only presentation order; it does not change active-tab identity, navigation ownership or a window address-bar edit already bound to that tab.
 
+The native shell retains at most 16 recently closed committed locations for the current profile session, using the existing canonical startup URL validation or the bundled Start location. Only a committed close records a location. Reopen creates a fresh browser tab identity, uses the existing lazy View materialization and reload path, consumes the exact saved location after matching View creation, and synchronizes the ordinary session. No old Web authority, navigation history or pending address is transferred. The memory-only list is cleared at active session installation and shutdown.
+
 The product model is platform-independent. Native Windows identifiers and Rarog `ViewId` values are adapter concerns and must be mapped to product identities rather than becoming product identity themselves.
 
 ### Two-phase tab activation
