@@ -775,6 +775,7 @@ struct NativeShell {
     pending_profile_mutation: Option<PendingProfileMutation>,
     profile_name_editor: Option<ProfileNameEditor>,
     profile_cycle_smoke_created: Option<ProfileStorageId>,
+    profile_cycle_smoke_active_renamed: bool,
     profile_cycle_smoke_renamed: bool,
     profile_cycle_smoke_start: Option<ProfileStorageId>,
     profile_cycle_smoke_target: Option<ProfileStorageId>,
@@ -876,6 +877,7 @@ impl NativeShell {
             pending_profile_mutation: None,
             profile_name_editor: None,
             profile_cycle_smoke_created: None,
+            profile_cycle_smoke_active_renamed: false,
             profile_cycle_smoke_renamed: false,
             profile_cycle_smoke_start: None,
             profile_cycle_smoke_target: None,
@@ -1643,6 +1645,11 @@ impl NativeShell {
             if editor.text().is_empty() {
                 let name = match editor.target {
                     ProfileNameTarget::Create { .. } => "Native profile switch smoke",
+                    ProfileNameTarget::Rename { storage_id, .. }
+                        if Some(storage_id) == self.profile_cycle_smoke_start =>
+                    {
+                        "Renamed active profile smoke"
+                    }
                     ProfileNameTarget::Rename { .. } => "Renamed profile smoke",
                 };
                 if !editor.insert(name) {
@@ -1657,6 +1664,7 @@ impl NativeShell {
         }
         let created = self.profile_cycle_smoke_created;
         let renamed = self.profile_cycle_smoke_renamed;
+        let active_renamed = self.profile_cycle_smoke_active_renamed;
         let action = self.presented_chrome.as_ref().and_then(|frame| {
             frame.buttons.iter().find_map(|button| {
                 if !button.enabled {
@@ -1664,11 +1672,17 @@ impl NativeShell {
                 }
                 let matches_stage = match button.action {
                     ChromeAction::EditProfileName(ProfileNameTarget::Create { .. }) => {
-                        created.is_none()
+                        active_renamed && created.is_none()
                     }
                     ChromeAction::EditProfileName(ProfileNameTarget::Rename {
                         storage_id, ..
-                    }) => created == Some(storage_id) && !renamed,
+                    }) => {
+                        if active_renamed {
+                            created == Some(storage_id) && !renamed
+                        } else {
+                            self.profile_cycle_smoke_start == Some(storage_id)
+                        }
+                    }
                     ChromeAction::SelectProfile { storage_id, .. } => {
                         created == Some(storage_id) && renamed
                     }
@@ -1678,7 +1692,7 @@ impl NativeShell {
             })
         });
         let Some(action) = action else {
-            if created.is_some() && self.library_chrome()?.can_next {
+            if (!active_renamed || created.is_some()) && self.library_chrome()?.can_next {
                 let selection = self
                     .library
                     .ok_or_else(|| "profile-management smoke lost the catalog page".to_string())?;
@@ -1782,6 +1796,25 @@ impl NativeShell {
                     match intent {
                         ProfileMutationIntent::Create(_) => {
                             self.profile_cycle_smoke_created = Some(storage_id);
+                        }
+                        ProfileMutationIntent::Rename(rename) if rename.owned_lock().is_some() => {
+                            if self.profile_cycle_smoke_start != Some(storage_id)
+                                || self.profile_cycle_smoke_active_renamed
+                                || !self
+                                    .profile_runtime
+                                    .active_profile()
+                                    .is_some_and(|profile| {
+                                        profile.storage_id() == storage_id
+                                            && profile.metadata().display_name().as_str()
+                                                == "Renamed active profile smoke"
+                                    })
+                                || self.presentation.content()
+                                    != WebContentPresentation::Tab(self.tab)
+                            {
+                                self.fail(event_loop, "active profile rename changed its context");
+                                return;
+                            }
+                            self.profile_cycle_smoke_active_renamed = true;
                         }
                         ProfileMutationIntent::Rename(_) => {
                             if self.profile_cycle_smoke_created != Some(storage_id) {
@@ -3200,9 +3233,27 @@ impl NativeShell {
                 }
             }
             ProfileWorkerCompletion::ProfileRenamed { intent, result } => {
+                let mutation = ProfileMutationIntent::Rename(intent.clone());
+                if !self
+                    .pending_profile_mutation
+                    .as_ref()
+                    .is_some_and(|pending| pending.submitted && pending.intent == mutation)
+                {
+                    self.finish_profile_mutation(
+                        event_loop,
+                        mutation,
+                        Err((
+                            "profile rename completion has no exact pending request".into(),
+                            true,
+                        )),
+                    );
+                    return;
+                }
+                let owned = intent.owned_lock().is_some();
                 let result = result
                     .map_err(|error| {
-                        let fatal = matches!(&error, ProfileCatalogRenameError::LockRelease { .. });
+                        let fatal = owned
+                            || matches!(&error, ProfileCatalogRenameError::LockRelease { .. });
                         (format!("profile rename failed: {error}"), fatal)
                     })
                     .and_then(|metadata| {
@@ -3216,13 +3267,22 @@ impl NativeShell {
                                 true,
                             ));
                         }
-                        Ok(metadata.storage_id())
+                        let storage_id = metadata.storage_id();
+                        if owned {
+                            if !self
+                                .profile_runtime
+                                .apply_active_profile_rename(&intent, metadata)
+                            {
+                                return Err((
+                                    "active profile rename lost its exact owner".into(),
+                                    true,
+                                ));
+                            }
+                            self.update_window_title();
+                        }
+                        Ok(storage_id)
                     });
-                self.finish_profile_mutation(
-                    event_loop,
-                    ProfileMutationIntent::Rename(intent),
-                    result,
-                );
+                self.finish_profile_mutation(event_loop, mutation, result);
             }
         }
     }
@@ -4177,18 +4237,29 @@ impl NativeShell {
                     .profile_runtime
                     .active_profile()
                     .ok_or_else(|| "active profile is unavailable".to_string())?;
-                if active.storage_id() == storage_id || active.root() == entry.root() {
-                    return Ok(());
-                }
-                ProfileMutationIntent::Rename(
+                let rename = if active.storage_id() == storage_id {
+                    if active.root() != entry.root() || active.metadata().generation() != generation
+                    {
+                        return Ok(());
+                    }
+                    ProfileCatalogRenameIntent::for_owned_profile(
+                        active.profile_lock(),
+                        storage_id,
+                        generation,
+                        editor.text().to_owned(),
+                    )
+                } else {
+                    if active.root() == entry.root() {
+                        return Ok(());
+                    }
                     ProfileCatalogRenameIntent::new(
                         entry.root(),
                         storage_id,
                         generation,
                         editor.text().to_owned(),
                     )
-                    .map_err(|error| error.to_string())?,
-                )
+                };
+                ProfileMutationIntent::Rename(rename.map_err(|error| error.to_string())?)
             }
         };
         if self.pending_profile_mutation.is_some() {
@@ -6014,6 +6085,7 @@ impl NativeShell {
                                     return;
                                 }
                                 if self.profile_cycle_smoke_target != Some(active)
+                                    || !self.profile_cycle_smoke_active_renamed
                                     || !self.profile_cycle_smoke_renamed
                                     || !self.profile_runtime.active_profile().is_some_and(
                                         |profile| {

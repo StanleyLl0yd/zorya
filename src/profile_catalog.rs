@@ -420,6 +420,7 @@ pub struct ProfileCatalogRenameIntent {
     storage_id: ProfileStorageId,
     expected_generation: u64,
     display_name: ProfileDisplayName,
+    owned_lock: Option<ProfileLock>,
 }
 
 impl ProfileCatalogRenameIntent {
@@ -434,7 +435,25 @@ impl ProfileCatalogRenameIntent {
             storage_id,
             expected_generation,
             display_name: ProfileDisplayName::new(display_name)?,
+            owned_lock: None,
         })
+    }
+
+    #[cfg(any(test, target_os = "windows"))]
+    pub(crate) fn for_owned_profile(
+        lock: &ProfileLock,
+        storage_id: ProfileStorageId,
+        expected_generation: u64,
+        display_name: impl Into<String>,
+    ) -> Result<Self, ProfileDisplayNameError> {
+        let mut intent = Self::new(lock.root(), storage_id, expected_generation, display_name)?;
+        intent.owned_lock = Some(lock.clone());
+        Ok(intent)
+    }
+
+    #[cfg(any(test, target_os = "windows"))]
+    pub(crate) const fn owned_lock(&self) -> Option<&ProfileLock> {
+        self.owned_lock.as_ref()
     }
 
     pub fn root(&self) -> &Path {
@@ -454,6 +473,15 @@ impl ProfileCatalogRenameIntent {
     }
 
     pub(crate) fn execute(&self) -> Result<ProfileMetadata, ProfileCatalogRenameError> {
+        if let Some(lock) = &self.owned_lock {
+            return save_profile_metadata(
+                lock,
+                self.storage_id,
+                self.expected_generation,
+                self.display_name.clone(),
+            )
+            .map_err(ProfileCatalogRenameError::Metadata);
+        }
         rename_profile(self)
     }
 }
