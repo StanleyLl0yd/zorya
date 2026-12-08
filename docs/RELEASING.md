@@ -103,6 +103,8 @@ Technical Preview publication uses an explicit short-lived `release-publish/v<ve
 
 The publication branch must be created from the exact current `main` commit after both normal CI and the release-candidate workflow have succeeded for that same commit. The publication workflow rejects a branch whose commit differs from current `main`, whose version differs from Cargo metadata, whose release notes are missing, or whose tag/release already exists.
 
+The publication workflow assumes trusted repository writers and the reviewed workflow definition. Main and immutable-tag rulesets do not by themselves restrict creation of arbitrary publication branches or tags. The in-workflow exact-main check is not an independent authorization boundary against a writer who can change and run a workflow. Do not treat it as one. Before publication, complete the repository-wide prerelease audit (including the second workflow/dependency/permissions review) and physical Windows acceptance; do not create a publication branch for an unaccepted candidate.
+
 After those guards pass, the publication workflow:
 
 1. verifies successful normal CI, release-candidate, Security and CodeQL runs for the exact `main` SHA;
