@@ -130,3 +130,7 @@ Review 48018715806 PASS. Security 48018715937, CodeQL 48018715860 and RC
 Fresh corrected candidate CI/security/CodeQL/dependency review/RC required.
 Next: complete #221 independent main checks and candidate verification, fix findings,
 protected integration and exact-main checks. No physical Windows or release claim.
+
+## Address entry continuation — 2026-12-08
+Protected signed main `ecce05ec010afee78b992206e2996df62db9a67d`, tree `ae42f684caa20b4c99d51423bb8290db7d3661c8`, VERIFIED. #222 protected squash, identical reviewed tree; exact candidate 12/12 checks PASS, RC 48019033756 26/26, CI 48019033782, Security 48019033779, CodeQL 48019033747, Dependency Review 48019033739. Independent exact-main push CI 48030544352, Security 48030544224, CodeQL 48030544322, RC 48030544257 pending.
+Active branch `product/address-host-navigation`, original prepared commit `d9c9f2fe424e38272175c4c65d0a5d9dc5817b64`; integrate onto current main preserving #222 and topic history. Native address entry accepts unambiguous host input with HTTPS default, no automatic HTTP fallback or search forwarding. Existing strict startup validation remains. Verify exact candidate portable tests and native Windows/RC, review and protected squash only after required gates. Rarog pin unchanged; Z4/#215, deny-only Clipboard, prerelease security audit and physical Windows acceptance remain mandatory.

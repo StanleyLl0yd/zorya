@@ -156,6 +156,10 @@ pub fn run_open(location: &str) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn validate_startup_location(location: &str) -> std::io::Result<String> {
+    parse_http_location(location).map(|url| url.as_str().to_owned())
+}
+
+fn parse_http_location(location: &str) -> std::io::Result<rarog_url::WebUrl> {
     let invalid = || {
         std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
@@ -173,6 +177,51 @@ fn validate_startup_location(location: &str) -> std::io::Result<String> {
         || url.password().is_some()
         || url.as_str().len() > max
     {
+        return Err(invalid());
+    }
+    Ok(url)
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn validate_address_location(input: &str) -> std::io::Result<String> {
+    let invalid = || {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "address must be an HTTP(S) URL or an unambiguous host",
+        )
+    };
+    if input.len() > MAX_SESSION_LOCATION_BYTES.min(MAX_HISTORY_LOCATION_BYTES)
+        || input.chars().any(char::is_control)
+    {
+        return Err(invalid());
+    }
+    let input = input.trim_matches(' ');
+    if let Ok(url) = parse_http_location(input) {
+        return Ok(url.as_str().to_owned());
+    }
+    let authority = input.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.is_empty()
+        || input.contains('\\')
+        || input.chars().any(char::is_whitespace)
+        || authority.contains(['@', '%'])
+        || (authority.ends_with(':') && input[authority.len()..].starts_with("//"))
+    {
+        return Err(invalid());
+    }
+    let url = parse_http_location(&format!("https://{input}")).map_err(|_| invalid())?;
+    let unambiguous_host = match url.host() {
+        Some(rarog_url::UrlHost::Domain(domain)) => {
+            let domain = domain.strip_suffix('.').unwrap_or(&domain);
+            domain == "localhost"
+                || (domain.contains('.') && domain.split('.').all(|label| !label.is_empty()))
+        }
+        Some(rarog_url::UrlHost::Ipv4(address)) => {
+            authority.split(':').next() == Some(address.to_string().as_str())
+        }
+        Some(rarog_url::UrlHost::Ipv6(_)) => authority.starts_with('['),
+        None => false,
+    };
+    if !unambiguous_host {
         return Err(invalid());
     }
     Ok(url.as_str().to_owned())
@@ -287,6 +336,62 @@ mod startup_location_tests {
         ] {
             assert!(validate_startup_location(input).is_err());
         }
+    }
+
+    #[test]
+    fn address_entry_infers_https_only_for_unambiguous_hosts() {
+        for (input, expected) in [
+            ("example.test", "https://example.test/"),
+            (
+                " Example.COM:8443/path?q=1 ",
+                "https://example.com:8443/path?q=1",
+            ),
+            ("127.0.0.1:8443", "https://127.0.0.1:8443/"),
+            ("[::1]:8443", "https://[::1]:8443/"),
+            ("localhost:8443", "https://localhost:8443/"),
+            ("http://example.test/path", "http://example.test/path"),
+            (
+                "example.test/?next=https://other.test/",
+                "https://example.test/?next=https://other.test/",
+            ),
+        ] {
+            assert_eq!(validate_address_location(input).unwrap(), expected);
+        }
+        assert!(validate_startup_location("example.test").is_err());
+    }
+
+    #[test]
+    fn address_entry_rejects_search_text_credentials_and_ambiguous_locations() {
+        for input in [
+            "",
+            "singleword",
+            "search words",
+            "example.test search",
+            "example.test:bad",
+            "/example.test",
+            "//example.test",
+            r"\example.test",
+            "@example.test",
+            "example.test@other.test",
+            "https://user:secret@example.test/",
+            "file:///C:/Windows",
+            "javascript:alert(1)",
+            "data:text/html,test",
+            "ftp://example.test/",
+            "blob:https://example.test/id",
+            "123",
+            "0x7f.1",
+            "127.1",
+            "example..test",
+            "%65xample.test",
+            "https://[invalid]",
+            "https://example.test/\n",
+        ] {
+            assert!(validate_address_location(input).is_err(), "{input}");
+        }
+        let max = MAX_SESSION_LOCATION_BYTES.min(MAX_HISTORY_LOCATION_BYTES);
+        let oversized = format!("example.test/{}", "a".repeat(max));
+        assert!(validate_address_location(&oversized).is_err());
     }
 
     #[test]
