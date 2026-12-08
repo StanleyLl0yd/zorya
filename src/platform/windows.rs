@@ -30,6 +30,7 @@ use crate::{
     TabActivationStart, TabCloseStart, TabCycleDirection, TabId, TabPresentationHandoff,
     TargetFramePermit, WebContentPresentation,
 };
+use crate::recently_closed_tabs::RecentlyClosedTabs;
 use pollster::block_on;
 use rarog_compositor::{
     CompositorBackend, FrameDecision, FramePlanner, FrameSubmission, SurfaceId, SurfaceSize,
@@ -652,13 +653,14 @@ enum NativeTabCreateKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RestoredTabAction {
     Activate(TabActivationStart),
+    Reopen(TabActivationStart),
     CloseFallback(ActiveTabCloseHandoff),
 }
 
 impl RestoredTabAction {
     fn activation(self) -> TabActivationStart {
         match self {
-            Self::Activate(start) => start,
+            Self::Activate(start) | Self::Reopen(start) => start,
             Self::CloseFallback(close) => close.activation(),
         }
     }
@@ -792,6 +794,7 @@ struct NativeShell {
     pending_view_close: Option<TabId>,
     pending_navigation_targets: BTreeMap<TabId, WorkerNavigationTarget>,
     materialized_tabs: BTreeSet<TabId>,
+    recently_closed_tabs: RecentlyClosedTabs,
     rapid_smoke_tabs: Vec<TabId>,
     restore_focus_after_activation: bool,
     modifiers: ModifiersState,
@@ -811,6 +814,7 @@ struct NativeShell {
     restored_reload_pending: bool,
     session_restore_smoke_targets: Option<(TabId, TabId, TabId)>,
     session_restore_shortcut_smoke_requested: bool,
+    session_restore_reopened_tab: Option<TabId>,
     session_restore_close_smoke_cancelled: bool,
     pending_navigation_cancel: Option<WorkerNavigationTarget>,
     pending_navigation_dispatch: Option<WorkerNavigationTarget>,
@@ -897,6 +901,7 @@ impl NativeShell {
             pending_view_close: None,
             pending_navigation_targets: BTreeMap::new(),
             materialized_tabs: BTreeSet::new(),
+            recently_closed_tabs: RecentlyClosedTabs::default(),
             rapid_smoke_tabs: Vec::new(),
             restore_focus_after_activation: false,
             modifiers: ModifiersState::empty(),
@@ -916,6 +921,7 @@ impl NativeShell {
             restored_reload_pending: false,
             session_restore_smoke_targets: None,
             session_restore_shortcut_smoke_requested: false,
+            session_restore_reopened_tab: None,
             session_restore_close_smoke_cancelled: false,
             pending_navigation_cancel: None,
             pending_navigation_dispatch: None,
@@ -1037,6 +1043,7 @@ impl NativeShell {
         self.tab = tab;
         self.presentation = TabPresentationHandoff::new(tab);
         self.session_restore_sync = Some(sync);
+        self.recently_closed_tabs.clear();
         self.materialized_tabs.clear();
         self.materialized_tabs.insert(tab);
         self.initial_navigation = initial_navigation;
@@ -1355,22 +1362,51 @@ impl NativeShell {
                 return Ok(());
             }
             let active = window.active_tab_id();
+            let fixture = if self.tab == first || self.session_restore_reopened_tab == Some(self.tab) {
+                self.http_smoke_location.as_deref()
+            } else {
+                None
+            };
+            let expected = fixture.unwrap_or(START_LOCATION);
+            let history_len = if self.tab == first && fixture.is_some() {
+                2
+            } else {
+                1
+            };
             let restored_location_matches = window.active_tab().is_some_and(|tab| {
-                tab.navigation().display_location() == Some(START_LOCATION)
+                tab.navigation().display_location() == Some(expected)
                     && tab.navigation().last_failure().is_none()
-                    && tab.navigation().history().len() == 1
+                    && tab.navigation().history().len() == history_len
             });
             let chrome_matches = self.presented_chrome.as_ref().is_some_and(|frame| {
-                frame.tab == self.tab && frame.address == START_LOCATION && !frame.failed
+                frame.tab == self.tab && frame.address == expected && !frame.failed
             });
             if active != Some(self.tab)
                 || self.presentation.content() != WebContentPresentation::Tab(self.tab)
                 || !restored_location_matches
                 || !chrome_matches
+                || (fixture.is_some() && self.presented_document.is_none())
             {
                 return Err("restored-tab smoke lost the exact presentation".into());
             }
             if self.session_restore_shortcut_smoke_requested {
+                if let Some(reopened) = self.session_restore_reopened_tab {
+                    if self.tab != reopened
+                        || reopened == first
+                        || window.tabs().iter().map(|tab| tab.id()).collect::<Vec<_>>()
+                            != [fallback, original, reopened]
+                        || self.materialized_tabs.contains(&first)
+                        || !self.materialized_tabs.contains(&reopened)
+                        || self.recently_closed_tabs.latest().is_some()
+                        || self.session_restore_sync.as_ref().is_none_or(|sync| {
+                            sync.session_tab(self.browser_window, first).is_some()
+                                || sync.session_tab(self.browser_window, reopened).is_none()
+                        })
+                    {
+                        return Err("reopen smoke did not restore the exact location with a new identity".into());
+                    }
+                    return self.run_window_close_confirmation_smoke(event_loop);
+                }
                 if self.tab != fallback
                     || window.tab(first).is_some()
                     || self.materialized_tabs.contains(&first)
@@ -1378,13 +1414,35 @@ impl NativeShell {
                 {
                     return Err("numbered tab shortcut did not present the exact target".into());
                 }
-                return self.run_window_close_confirmation_smoke(event_loop);
+                if self.recently_closed_tabs.latest() != self.http_smoke_location.as_deref()
+                    || self.recently_closed_tabs.latest().is_none()
+                {
+                    return Err("reopen smoke lost the closed fixture location".into());
+                }
+                self.click_library_smoke_button(event_loop, ChromeAction::ReopenClosedTab)?;
+                self.session_restore_reopened_tab =
+                    self.pending_tab_create.map(|pending| pending.target.tab());
+                if self.session_restore_reopened_tab.is_none() {
+                    return Err("reopen smoke did not dispatch View creation".into());
+                }
+                return Ok(());
             }
             if self.tab == first {
                 if !self.materialized_tabs.contains(&first)
                     || self.materialized_tabs.contains(&fallback)
                 {
                     return Err("restored-tab smoke materialized unexpected Views".into());
+                }
+                if self.http_smoke_location.is_none() {
+                    let location = spawn_http_smoke_server(2, false)
+                        .map_err(|error| error.to_string())?;
+                    let start = self
+                        .browser
+                        .begin_navigation(self.browser_window, first, &location)
+                        .map_err(|error| error.to_string())?;
+                    self.http_smoke_location = Some(location);
+                    self.dispatch_navigation_start(first, start)?;
+                    return Ok(());
                 }
                 return self.click_library_smoke_button(event_loop, ChromeAction::CloseTab);
             }
@@ -3601,6 +3659,7 @@ impl NativeShell {
             permit.generation(),
             self.address_cursor,
             &self.library_chrome()?,
+            self.recently_closed_tabs.latest().is_some() && self.native_tab_capacity_available(),
         )
         .filter(|frame| frame.tab == permit.tab())
         .ok_or_else(|| "browser chrome does not match the authorized frame".to_string())?;
@@ -3796,6 +3855,56 @@ impl NativeShell {
         self.dispatch_pending_target_frame()
     }
 
+    fn native_tab_capacity_available(&self) -> bool {
+        self.browser
+            .window(self.browser_window)
+            .is_some_and(|window| window.tabs().len() < crate::MAX_SESSION_TABS_PER_WINDOW)
+            && self
+                .browser
+                .windows()
+                .map(|window| window.tabs().len())
+                .sum::<usize>()
+                < crate::MAX_SESSION_TABS
+    }
+
+    fn start_reopen_closed_tab(&mut self) -> Result<(), String> {
+        if self.chrome_context().is_none()
+            || self.pending_frame.is_pending()
+            || !self.native_tab_capacity_available()
+        {
+            return Ok(());
+        }
+        let Some(location) = self.recently_closed_tabs.latest().map(str::to_owned) else {
+            return Ok(());
+        };
+        let tab = self
+            .browser
+            .create_tab(self.browser_window)
+            .map_err(|error| error.to_string())?;
+        let result = (|| {
+            let navigation = self
+                .browser
+                .begin_navigation(self.browser_window, tab, &location)
+                .map_err(|error| error.to_string())?
+                .intent()
+                .id();
+            self.browser
+                .commit_navigation(self.browser_window, tab, navigation, &location)
+                .map_err(|error| error.to_string())?;
+            let start = self
+                .browser
+                .begin_tab_activation(self.browser_window, tab)
+                .map_err(|error| error.to_string())?;
+            self.start_restored_tab_create(RestoredTabAction::Reopen(start))
+        })();
+        if result.is_err() {
+            self.browser
+                .close_tab(self.browser_window, tab)
+                .map_err(|error| error.to_string())?;
+        }
+        result
+    }
+
     fn start_new_tab(&mut self) -> Result<(), String> {
         self.start_new_tab_with_activation(true)
     }
@@ -3813,17 +3922,7 @@ impl NativeShell {
             return Ok(());
         }
 
-        let window_limit = self
-            .browser
-            .window(self.browser_window)
-            .is_some_and(|window| window.tabs().len() >= crate::MAX_SESSION_TABS_PER_WINDOW);
-        let total_limit = self
-            .browser
-            .windows()
-            .map(|window| window.tabs().len())
-            .sum::<usize>()
-            >= crate::MAX_SESSION_TABS;
-        if window_limit || total_limit {
+        if !self.native_tab_capacity_available() {
             return Ok(());
         }
 
@@ -3987,6 +4086,7 @@ impl NativeShell {
                 if closed == self.tab {
                     return Err("active native tab closed without a presentation handoff".into());
                 }
+                self.recently_closed_tabs.remember(result.tab());
                 self.synchronize_session_restore()?;
                 self.worker
                     .as_ref()
@@ -4047,6 +4147,7 @@ impl NativeShell {
                 close.fallback_tab().get()
             ));
         }
+        self.recently_closed_tabs.remember(result.tab());
         self.synchronize_session_restore()?;
 
         self.presentation
@@ -4722,6 +4823,7 @@ impl NativeShell {
             }
             ChromeAction::NewTab => self.start_new_tab(),
             ChromeAction::CloseTab => self.start_close_tab(event_loop),
+            ChromeAction::ReopenClosedTab => self.start_reopen_closed_tab(),
             ChromeAction::ConfirmWindowClose(_) | ChromeAction::CancelWindowClose(_) => Ok(()),
             ChromeAction::ToggleCloseConfirmation(expected) => {
                 if self
@@ -5355,6 +5457,11 @@ impl NativeShell {
                 self.queue_chrome_action(event_loop, ChromeAction::NextTab)
             }
             Key::Character(character)
+                if shift && character.as_str().eq_ignore_ascii_case("t") =>
+            {
+                self.queue_chrome_action(event_loop, ChromeAction::ReopenClosedTab)
+            }
+            Key::Character(character)
                 if !self.modifiers.shift_key() && character.as_str().eq_ignore_ascii_case("t") =>
             {
                 self.queue_chrome_action(event_loop, ChromeAction::NewTab)
@@ -5501,11 +5608,29 @@ impl NativeShell {
                         .map_err(|cancel| {
                             format!("failed to cancel restored-tab activation: {cancel}")
                         })?;
+                    if matches!(action, RestoredTabAction::Reopen(_)) {
+                        self.browser
+                            .close_tab(self.browser_window, target.tab())
+                            .map_err(|error| error.to_string())?;
+                    }
                     return Err(error);
                 }
                 self.materialized_tabs.insert(target.tab());
                 return match action {
                     RestoredTabAction::Activate(start) => {
+                        self.finish_native_tab_activation(start, true)
+                    }
+                    RestoredTabAction::Reopen(start) => {
+                        let location = self
+                            .browser
+                            .window(self.browser_window)
+                            .and_then(|window| window.tab(target.tab()))
+                            .and_then(|tab| tab.navigation().current_entry())
+                            .ok_or_else(|| "reopened tab lost its saved location".to_string())?
+                            .location();
+                        if !self.recently_closed_tabs.consume_latest(location) {
+                            return Err("reopened tab lost its exact closed location".into());
+                        }
                         self.finish_native_tab_activation(start, true)
                     }
                     RestoredTabAction::CloseFallback(close) => {
@@ -6535,6 +6660,7 @@ impl NativeShell {
             return;
         }
         self.close_window_prompt = None;
+        self.recently_closed_tabs.clear();
         self.profile_name_editor = None;
         if self
             .pending_profile_catalog_discovery

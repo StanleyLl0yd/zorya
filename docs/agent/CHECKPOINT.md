@@ -104,15 +104,23 @@ CodeQL 48001879636, RC 48001879638 all PASS. #218 independent main 4/4 PASS.
 same tree as main, 12/12 checks PASS (CI 48012116474, Security 48012116486,
 CodeQL 48012116532, Dependency Review 48012116455, RC 48012116849 26/26).
 Initial formatter-only failure corrected. Independent exact-main push CI 48013147633,
-Security 48013147752, CodeQL 48013147679, RC 48013147771 in progress at checkpoint.
+Security 48013147752, CodeQL 48013147679, RC 48013147771 all PASS.
 Active profile rename now preserves runtime, storage root, session and library state.
 Rarog pin unchanged; upstream #357 DRAFT head ac100682b4609be8e2055d8d159ea5250b042c56.
-Active branch `product/multi-tab-close-confirmation`, functional commit 556809025258d79b384b4d0608dd8aee057636ed, reconciled with #220.
-Connect existing per-profile multi-tab close preference to trusted native chrome:
-exact profile/window/ordered tabs and monotonic prompt ID; presented Cancel/Close
-controls, Escape/Enter, repeat-close refusal, stale action rejection, graceful shutdown.
-Profile setting toggle uses existing persistence scheduler. Single-tab close unchanged.
-Added prompt tests and extended restored-session native smoke. Fresh exact candidate CI,
-review and RC required; no physical Windows or release claim.
-Next: complete candidate verification, fix findings, protected integration and exact-main
-checks. Continue safe product usability; Z4 and release gates remain in force.
+#221 protected squash main `99458be3823754714b3373a4f308a1f9d87bf7fe`, tree
+`b73125f98c7487abd16cce07c64a23a9790b16c0`, signed VERIFIED, same tree as reviewed head
+d2d442ecf4e9fe03350a9069967abc396228c908, 12/12 checks PASS (CI 48016683358,
+Security 48016683371, CodeQL 48016683876, Dependency Review 48016683296,
+RC 48016683336 26/26). Seven exact rustfmt hunks corrected initial failure.
+Multi-tab close confirmation, repeat-close refusal, stale action rejection and
+profile preference integrated. Independent exact-main push verification pending.
+
+Active slice: `product/reopen-closed-tabs`. Reopen recently closed tabs using
+Ctrl+Shift+T and native Reopen button, 16 committed supported locations retained
+only for the current profile session. Fresh TabId, exact lazy View creation,
+ordinary reload and session synchronization, no old Web authority or history.
+Test LIFO, bounds, committed-only and unsupported locations; extend two-run native
+session smoke with actual loopback navigation, close, reopen, exact new identity and
+existing multi-tab close confirmation. Fresh exact candidate CI/security/RC required.
+Next: complete #221 independent main checks and candidate verification, fix findings,
+protected integration and exact-main checks. No physical Windows or release claim.

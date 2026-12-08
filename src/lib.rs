@@ -28,6 +28,8 @@ mod profile_runtime;
 mod profile_session_restore_scheduler;
 mod profile_settings_scheduler;
 mod profile_worker;
+#[cfg(any(target_os = "windows", test))]
+mod recently_closed_tabs;
 mod session_restore;
 mod session_restore_sync;
 mod tab_activation;
