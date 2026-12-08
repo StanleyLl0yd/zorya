@@ -2578,7 +2578,9 @@ mod tests {
             second.discard_frame(stale),
             Err(EngineHostError::StaleFrameRequest { .. })
         ));
-        second.render_frame(current, Viewport::new(640, 480)).unwrap();
+        second
+            .render_frame(current, Viewport::new(640, 480))
+            .unwrap();
         second.complete_frame(current).unwrap();
         first.discard_frame(stale).unwrap();
     }
