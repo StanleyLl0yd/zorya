@@ -1253,7 +1253,7 @@ impl NativeShell {
                 !button.enabled && button.action == ChromeAction::ToggleBookmark(false)
             })
         }) {
-            return Err("bookmark toggle smoke expected disabled Save on the local start page".into());
+            return Err("local start page must not expose an enabled Save button".into());
         }
 
         let outcome = self
