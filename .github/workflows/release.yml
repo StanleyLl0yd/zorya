@@ -102,14 +102,11 @@ jobs:
             throw "release tag already exists: $tag"
           }
 
-          $releases = gh api -H "Accept: application/vnd.github+json" "/repos/$env:GITHUB_REPOSITORY/releases?per_page=100" | ConvertFrom-Json
+          $releaseTags = @(gh api -H "Accept: application/vnd.github+json" --paginate "/repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
           if ($LASTEXITCODE -ne 0) {
             throw "failed to query existing GitHub Releases"
           }
-          $existingRelease = @(
-            $releases | Where-Object { [string]$_.tag_name -eq $tag }
-          )
-          if ($existingRelease.Count -ne 0) {
+          if ($releaseTags -contains $tag) {
             throw "GitHub Release already exists: $tag"
           }
 
@@ -394,11 +391,18 @@ jobs:
           head_sha="$(git rev-parse HEAD | tr '[:upper:]' '[:lower:]')"
           main_sha="$(git rev-parse origin/main | tr '[:upper:]' '[:lower:]')"
           test "$head_sha" = "$main_sha"
-          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
             echo "release tag already exists: $tag" >&2
             exit 1
+          else
+            status=$?
+            if [[ "$status" != 2 ]]; then
+              echo "could not establish absence of release tag: $tag" >&2
+              exit 1
+            fi
           fi
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          release_tags="$(gh api --paginate "/repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')"
+          if grep -Fxq -- "$tag" <<< "$release_tags"; then
             echo "GitHub Release already exists: $tag" >&2
             exit 1
           fi
@@ -417,12 +421,25 @@ jobs:
           title="Zorya $ZORYA_RELEASE_VERSION Technical Preview"
           test -f "$archive"
           test -f "$checksum"
+          expected_main="$(printf '%s\trefs/heads/main' "$GITHUB_SHA")"
+          expected_tag="$(printf '%s\trefs/tags/%s' "$GITHUB_SHA" "$ZORYA_RELEASE_TAG")"
+          test "$(git ls-remote --exit-code origin refs/heads/main)" = "$expected_main"
+
+          created_tag="$(gh api --method POST "/repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/$ZORYA_RELEASE_TAG" -f "sha=$GITHUB_SHA")"
+          jq -e --arg ref "refs/tags/$ZORYA_RELEASE_TAG" --arg sha "$GITHUB_SHA" '
+            .ref == $ref and .object.type == "commit" and .object.sha == $sha
+          ' <<< "$created_tag" >/dev/null
+          test "$(git ls-remote --exit-code --tags origin "refs/tags/$ZORYA_RELEASE_TAG")" = "$expected_tag"
+          test "$(git ls-remote --exit-code origin refs/heads/main)" = "$expected_main"
+
           gh release create "$ZORYA_RELEASE_TAG" "$archive" "$checksum" \
             --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
+            --verify-tag \
             --title "$title" \
             --notes-file "$ZORYA_RELEASE_NOTES" \
             --prerelease
+          test "$(git ls-remote --exit-code --tags origin "refs/tags/$ZORYA_RELEASE_TAG")" = "$expected_tag"
           release_json="$(gh release view "$ZORYA_RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,assets)"
           test "$(jq -r '.tagName' <<< "$release_json")" = "$ZORYA_RELEASE_TAG"
           test "$(jq -r '.isDraft' <<< "$release_json")" = "false"
