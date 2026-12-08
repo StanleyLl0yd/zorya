@@ -168,13 +168,21 @@ fn paint_header(frame: &ChromeFrame, font: &ChromeFont, origin: &str) -> HeaderI
             address.width - 4,
             address.height - 4,
         ),
-        if frame.selected { ACTIVE } else { BASE },
+        BASE,
     );
+    if let Some((start, end)) = frame.selection {
+        image.rect(
+            ChromeRect::new(
+                address.x + 6 + start as u32 * CELL_WIDTH,
+                address.y + 3,
+                (end - start) as u32 * CELL_WIDTH,
+                address.height - 6,
+            ),
+            ACTIVE,
+        );
+    }
     image.text(font, address.x + 6, address.y + 5, &frame.address, TEXT);
-    if frame.editing
-        && !frame.selected
-        && let Some(caret) = frame.caret
-    {
+    if let Some(caret) = frame.caret {
         let x = address.x + 6 + caret as u32 * CELL_WIDTH;
         if x + 1 < address.x + address.width - 2 {
             image.rect(ChromeRect::new(x, address.y + 4, 1, 20), FOCUS);

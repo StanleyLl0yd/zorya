@@ -280,7 +280,7 @@ pub(crate) struct ChromeButton {
 pub(crate) struct AddressCursor {
     pub(crate) tab: TabId,
     caret: usize,
-    selected: bool,
+    anchor: usize,
     pub(crate) invalid: bool,
 }
 
@@ -291,6 +291,10 @@ pub(crate) enum AddressKey {
     Right,
     Home,
     End,
+    SelectLeft,
+    SelectRight,
+    SelectHome,
+    SelectEnd,
     Backspace,
     Delete,
 }
@@ -300,16 +304,22 @@ impl AddressCursor {
         Self {
             tab,
             caret: text_len,
-            selected: true,
+            anchor: 0,
             invalid: false,
         }
     }
 
     fn clamp(&mut self, text: &str) {
-        self.caret = self.caret.min(text.len());
-        while !text.is_char_boundary(self.caret) {
-            self.caret -= 1;
+        for position in [&mut self.caret, &mut self.anchor] {
+            *position = (*position).min(text.len());
+            while !text.is_char_boundary(*position) {
+                *position -= 1;
+            }
         }
+    }
+
+    fn range(self) -> (usize, usize) {
+        (self.caret.min(self.anchor), self.caret.max(self.anchor))
     }
 
     pub(crate) fn insert(&mut self, text: &mut String, input: &str) -> bool {
@@ -317,23 +327,21 @@ impl AddressCursor {
             return false;
         }
         self.clamp(text);
-        let retained = if self.selected { 0 } else { text.len() };
+        let (start, end) = self.range();
+        let retained = text.len() - (end - start);
         if input.len() > MAX_ADDRESS_BYTES.saturating_sub(retained) {
             return false;
         }
-        if self.selected {
-            text.clear();
-            self.caret = 0;
-            self.selected = false;
-        }
-        text.insert_str(self.caret, input);
-        self.caret += input.len();
+        text.replace_range(start..end, input);
+        self.caret = start + input.len();
+        self.anchor = self.caret;
         self.invalid = false;
         true
     }
 
     pub(crate) fn key(&mut self, text: &mut String, key: AddressKey) {
         self.clamp(text);
+        let (start, end) = self.range();
         let previous = text[..self.caret]
             .char_indices()
             .next_back()
@@ -341,20 +349,31 @@ impl AddressCursor {
         let next = self.caret + text[self.caret..].chars().next().map_or(0, char::len_utf8);
         match key {
             AddressKey::SelectAll => {
-                self.selected = true;
+                self.anchor = 0;
                 self.caret = text.len();
                 return;
             }
-            AddressKey::Left => self.caret = if self.selected { 0 } else { previous },
-            AddressKey::Right => {
-                self.caret = if self.selected { text.len() } else { next };
+            AddressKey::SelectLeft
+            | AddressKey::SelectRight
+            | AddressKey::SelectHome
+            | AddressKey::SelectEnd => {
+                self.caret = match key {
+                    AddressKey::SelectLeft => previous,
+                    AddressKey::SelectRight => next,
+                    AddressKey::SelectHome => 0,
+                    AddressKey::SelectEnd => text.len(),
+                    _ => unreachable!(),
+                };
+                return;
             }
+            AddressKey::Left => self.caret = if start != end { start } else { previous },
+            AddressKey::Right => self.caret = if start != end { end } else { next },
             AddressKey::Home => self.caret = 0,
             AddressKey::End => self.caret = text.len(),
             AddressKey::Backspace | AddressKey::Delete => {
-                if self.selected {
-                    text.clear();
-                    self.caret = 0;
+                if start != end {
+                    text.drain(start..end);
+                    self.caret = start;
                 } else if key == AddressKey::Backspace {
                     text.drain(previous..self.caret);
                     self.caret = previous;
@@ -364,7 +383,20 @@ impl AddressCursor {
                 self.invalid = false;
             }
         }
-        self.selected = false;
+        self.anchor = self.caret;
+    }
+
+    fn visible(mut self, text: &str, cells: usize) -> (String, usize, Option<(usize, usize)>) {
+        self.clamp(text);
+        let address = display_ascii(text);
+        let position = display_ascii(&text[..self.caret]).len();
+        let anchor = display_ascii(&text[..self.anchor]).len();
+        let start = position.saturating_sub(cells.saturating_sub(1));
+        let end = (start + cells).min(address.len());
+        let left = position.min(anchor).max(start);
+        let right = position.max(anchor).min(end);
+        let selection = (left < right).then(|| (left - start, right - start));
+        (address[start..end].to_owned(), position - start, selection)
     }
 }
 
@@ -601,7 +633,7 @@ pub(crate) struct ChromeFrame {
     pub(crate) address_rect: ChromeRect,
     pub(crate) address: String,
     pub(crate) editing: bool,
-    pub(crate) selected: bool,
+    pub(crate) selection: Option<(usize, usize)>,
     pub(crate) caret: Option<usize>,
     pub(crate) invalid: bool,
     pub(crate) loading: bool,
@@ -912,15 +944,11 @@ impl ChromeFrame {
         let cursor = cursor.filter(|cursor| cursor.tab == tab && snapshot.address_bar_editing());
         let address = display_ascii(snapshot.address_text());
         let cells = address_rect.width.saturating_sub(12) as usize / CELL_WIDTH;
-        let (address, caret) = if let Some(cursor) = cursor {
-            let mut cursor = cursor;
-            cursor.clamp(snapshot.address_text());
-            let position = display_ascii(&snapshot.address_text()[..cursor.caret]).len();
-            let start = position.saturating_sub(cells.saturating_sub(1));
-            let end = (start + cells).min(address.len());
-            (address[start..end].to_owned(), Some(position - start))
+        let (address, caret, selection) = if let Some(cursor) = cursor {
+            let (address, caret, selection) = cursor.visible(snapshot.address_text(), cells);
+            (address, Some(caret), selection)
         } else {
-            (clipped(&address, cells), None)
+            (clipped(&address, cells), None, None)
         };
         Some(Self {
             layout,
@@ -931,7 +959,7 @@ impl ChromeFrame {
             address_rect,
             address,
             editing: cursor.is_some(),
-            selected: cursor.is_some_and(|cursor| cursor.selected),
+            selection,
             caret,
             invalid: cursor.is_some_and(|cursor| cursor.invalid),
             loading: snapshot.is_loading(),
@@ -1255,6 +1283,52 @@ mod tests {
         cursor.key(&mut text, AddressKey::Delete);
         assert_eq!(text, "ttps://other.test/");
         assert_eq!(cursor.tab, tab);
+    }
+
+    #[test]
+    fn address_range_editing_preserves_utf8_and_replaces_only_the_selection() {
+        let app = BrowserApp::bootstrap().unwrap();
+        let tab = app.windows().next().unwrap().active_tab_id().unwrap();
+        let mut text = "aébc".to_owned();
+        let mut cursor = AddressCursor::new(tab, text.len());
+        cursor.key(&mut text, AddressKey::Home);
+        cursor.key(&mut text, AddressKey::Right);
+        cursor.key(&mut text, AddressKey::SelectRight);
+        assert_eq!(cursor.range(), (1, 3));
+        assert_eq!(cursor.visible(&text, 20).2, Some((1, 7)));
+        cursor.key(&mut text, AddressKey::SelectLeft);
+        assert_eq!(cursor.range(), (1, 1));
+        cursor.key(&mut text, AddressKey::SelectHome);
+        assert_eq!(cursor.range(), (0, 1));
+        assert!(cursor.insert(&mut text, "z"));
+        assert_eq!(text, "zébc");
+        cursor.key(&mut text, AddressKey::SelectEnd);
+        cursor.key(&mut text, AddressKey::Backspace);
+        assert_eq!(text, "z");
+        cursor.key(&mut text, AddressKey::SelectAll);
+        assert!(cursor.insert(&mut text, &"a".repeat(MAX_ADDRESS_BYTES)));
+        cursor.key(&mut text, AddressKey::SelectLeft);
+        cursor.key(&mut text, AddressKey::End);
+        cursor.key(&mut text, AddressKey::SelectLeft);
+        assert!(!cursor.insert(&mut text, "xx"));
+        assert_eq!(cursor.range(), (MAX_ADDRESS_BYTES - 1, MAX_ADDRESS_BYTES));
+        assert!(cursor.insert(&mut text, "z"));
+        assert!(text.ends_with('z'));
+    }
+
+    #[test]
+    fn address_selection_projects_only_visible_cells() {
+        let app = BrowserApp::bootstrap().unwrap();
+        let tab = app.windows().next().unwrap().active_tab_id().unwrap();
+        let mut text = "0123456789".to_owned();
+        let mut cursor = AddressCursor::new(tab, text.len());
+        assert_eq!(cursor.visible(&text, 5), ("6789".into(), 4, Some((0, 4))));
+        cursor.key(&mut text, AddressKey::Home);
+        cursor.key(&mut text, AddressKey::SelectEnd);
+        cursor.key(&mut text, AddressKey::SelectLeft);
+        assert_eq!(cursor.visible(&text, 5), ("56789".into(), 4, Some((0, 4))));
+        cursor.key(&mut text, AddressKey::Left);
+        assert_eq!(cursor.visible(&text, 5), ("01234".into(), 0, None));
     }
 
     #[test]
