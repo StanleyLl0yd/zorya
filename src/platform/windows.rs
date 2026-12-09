@@ -1248,6 +1248,14 @@ impl NativeShell {
             .bookmarks_mutation_revision(profile)
             .map_err(|error| format!("failed to inspect bookmark toggle revision: {error}"))?;
 
+        if !self.presented_chrome.as_ref().is_some_and(|frame| {
+            frame.buttons.iter().any(|button| {
+                !button.enabled && button.action == ChromeAction::ToggleBookmark(false)
+            })
+        }) {
+            return Err("local start page must not expose an enabled Save button".into());
+        }
+
         let outcome = self
             .toggle_active_committed_bookmark()?
             .ok_or_else(|| "bookmark toggle smoke lost its committed target".to_string())?;
@@ -7520,15 +7528,17 @@ impl RenderWorker {
                 target.tab.get()
             ));
         }
-        if self.pending_navigations.contains_key(&target.tab) {
-            return Err(format!(
-                "local navigation {} overlapped pending worker navigation for tab {}",
-                target.navigation.get(),
-                target.tab.get()
-            ));
-        }
-        self.engine
-            .load_internal_page(target.tab, EngineInternalPage::Start)
+        Self::load_start_document(&mut self.engine, &mut self.pending_navigations, target.tab)
+    }
+
+    fn load_start_document(
+        engine: &mut EngineHost,
+        pending_navigations: &mut BTreeMap<TabId, PendingWorkerNavigation>,
+        tab: TabId,
+    ) -> Result<(), String> {
+        let result = engine.load_internal_page(tab, EngineInternalPage::Start);
+        pending_navigations.remove(&tab);
+        result
             .map(|_| ())
             .map_err(|error| format!("failed to reload local start document: {error}"))
     }
@@ -8183,6 +8193,51 @@ mod tests {
                 .navigation()
                 .display_location(),
             Some(location)
+        );
+    }
+
+    #[test]
+    fn local_start_document_supersedes_pending_worker_navigation() {
+        let (_root, runtime) = active_profile_runtime();
+        let profile = runtime.active_profile().unwrap().id();
+        let mut browser = BrowserApp::bootstrap().unwrap();
+        let window = browser.windows().next().unwrap().id();
+        let tab = browser.window(window).unwrap().active_tab_id().unwrap();
+        let mut engine = EngineHost::new().unwrap();
+        engine.create_view(tab).unwrap();
+        engine
+            .load_internal_page(tab, EngineInternalPage::Start)
+            .unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let location = format!("http://{}/pending", listener.local_addr().unwrap());
+        let navigation = browser
+            .begin_navigation(window, tab, &location)
+            .unwrap()
+            .intent()
+            .id();
+        let request = engine.begin_navigation(tab, location).unwrap().unwrap();
+        let target = WorkerNavigationTarget::new(window, tab, navigation, profile);
+        let mut pending = BTreeMap::from([(
+            tab,
+            PendingWorkerNavigation {
+                target,
+                engine: request,
+            },
+        )]);
+
+        RenderWorker::load_start_document(&mut engine, &mut pending, tab).unwrap();
+
+        assert!(pending.is_empty());
+        assert!(matches!(
+            engine.poll_navigation(request).unwrap(),
+            EngineNavigationPoll::Stale
+        ));
+        assert!(
+            engine
+                .committed_internal_page_authority(tab)
+                .unwrap()
+                .is_some()
         );
     }
 
