@@ -863,7 +863,10 @@ impl LibraryChrome {
 
     pub(crate) fn allows_library_name(&self, target: LibraryNameTarget) -> bool {
         if matches!(target, LibraryNameTarget::Bookmark { .. }) {
-            return self.entries.iter().any(|entry| entry.rename == Some(target));
+            return self
+                .entries
+                .iter()
+                .any(|entry| entry.rename == Some(target));
         }
         if self.profile_unavailable
             || !self
@@ -1266,9 +1269,8 @@ impl ChromeFrame {
                         ChromeAction::SubmitLibraryName(editor.target),
                         match editor.target {
                             LibraryNameTarget::Create { .. } => "Create",
-                            LibraryNameTarget::Rename { .. } | LibraryNameTarget::Bookmark { .. } => {
-                                "Save"
-                            }
+                            LibraryNameTarget::Rename { .. }
+                            | LibraryNameTarget::Bookmark { .. } => "Save",
                         },
                         editor.is_valid() && library.allows_library_name(editor.target),
                         false,

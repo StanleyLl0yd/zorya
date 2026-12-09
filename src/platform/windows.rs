@@ -5446,7 +5446,10 @@ impl NativeShell {
                 self.start_frame()
             }
             LibrarySmokeStage::BookmarkNameSave(target) => {
-                self.click_library_smoke_button(event_loop, ChromeAction::SubmitLibraryName(target))?;
+                self.click_library_smoke_button(
+                    event_loop,
+                    ChromeAction::SubmitLibraryName(target),
+                )?;
                 self.library_smoke_stage = Some(LibrarySmokeStage::BookmarkNamed(target));
                 self.start_frame()
             }
