@@ -1443,8 +1443,10 @@ impl NativeShell {
                     return Err("reopen smoke lost the closed fixture location".into());
                 }
                 self.click_library_smoke_button(event_loop, ChromeAction::ReopenClosedTab)?;
-                self.session_restore_reopened_tab =
-                    self.pending_tab_create.as_ref().map(|pending| pending.target.tab());
+                self.session_restore_reopened_tab = self
+                    .pending_tab_create
+                    .as_ref()
+                    .map(|pending| pending.target.tab());
                 if self.session_restore_reopened_tab.is_none() {
                     return Err("reopen smoke did not dispatch View creation".into());
                 }
