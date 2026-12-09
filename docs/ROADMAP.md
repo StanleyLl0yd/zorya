@@ -17,11 +17,11 @@ experimental Windows 10/11 browsing workflow within a declared supported scope:
 - Security maintenance: resolve all blocking RustSec findings, retain the locked graph, review
   Windows license inventory, verify protected main and full release-candidate gates.
 - Real document navigation: explicit launch URL, visible editable address bar, visible tab strip,
-  usable new/select/close tabs, back/forward/reload/stop, loading/error state.
+  usable new/select/close tabs, back/forward/reload/stop, Home (Alt+Home), loading/error state.
 - Native address entry accepts unambiguous bare hosts through the pinned Rarog parser with HTTPS by default, without search transmission or automatic HTTP fallback; explicit startup URLs remain strict.
 - Native window-close confirmation respects the active profile's existing multi-tab preference, defaults to enabled, and preserves session state through cancellation or graceful shutdown. The Profiles panel exposes the persisted preference.
 - Reopen recently closed tabs through Ctrl+Shift+T or native chrome, with a bounded current-profile memory-only list, fresh identities, ordinary engine reload and session synchronization.
-- Native profile/session/history/bookmark functionality is integrated: paged History/Bookmarks, HTTP(S) reopening, committed-page Save/Remove, profile picker, theme, creation and active/inactive rename, and lazy restored-tab materialization on selection or active-tab close fallback. Local History/Bookmarks address filtering is available when the extra chrome row fits; profile deletion and broader library management remain.
+- Native profile/session/history/bookmark functionality is integrated: paged History/Bookmarks, HTTP(S) reopening, committed-page Save/Remove, profile picker, theme, creation and active/inactive rename, and lazy restored-tab materialization on selection or active-tab close fallback. Local History/Bookmarks address filtering is available when the extra chrome row fits; Ctrl+click opens a supported entry in a new foreground tab. Profile deletion and broader library management remain.
 - Use only reviewed Rarog interfaces for real Web input, links, scrolling, forms and resources. The current slice wires vertical root scrolling through the pinned public View contract; nested scrolling and general input remain separate.
   Unsupported engine-dependent operations remain explicitly unavailable. Verify actual supported
   behavior with native fixtures and representative Web scenarios. The separate public-document
