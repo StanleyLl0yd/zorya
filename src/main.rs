@@ -116,10 +116,8 @@ mod tests {
 
     #[test]
     fn launch_failure_marker_does_not_overwrite_existing_file() {
-        let directory = std::env::temp_dir().join(format!(
-            "zorya-launch-marker-test-{}",
-            std::process::id()
-        ));
+        let name = format!("zorya-launch-marker-test-{}", std::process::id());
+        let directory = std::env::temp_dir().join(name);
         std::fs::create_dir(&directory).unwrap();
         let marker = directory.join("failure.txt");
 
