@@ -8,6 +8,8 @@
   <strong>Windows-first browser powered by the Rarog Web Engine.</strong>
 </p>
 
+<p align="center"><a href="https://stanleyll0yd.github.io/en/apps/zorya/">Official project page</a></p>
+
 <p align="center">
   <code>#07103B</code> midnight · <code>#6F4CFF</code> violet · <code>#FF9B35</code> sunrise
 </p>
