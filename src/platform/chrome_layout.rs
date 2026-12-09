@@ -240,6 +240,12 @@ pub(crate) enum ChromeAction {
     ToggleLibrary(LibraryKind),
     FocusLibraryFilter(LibrarySelection),
     ClearLibraryFilter(LibrarySelection),
+    RequestHistoryClear {
+        selection: LibrarySelection,
+        revision: u64,
+    },
+    ConfirmHistoryClear(u64),
+    CancelHistoryClear(u64),
     LibraryPage {
         selection: LibrarySelection,
         forward: bool,
@@ -632,6 +638,8 @@ pub(crate) struct LibraryChrome {
     filter_label: String,
     filter_focused: bool,
     filter_nonempty: bool,
+    history_clear_revision: Option<u64>,
+    pub(crate) history_clear_confirmation: Option<u64>,
 }
 
 impl LibraryChrome {
@@ -674,6 +682,8 @@ impl LibraryChrome {
             },
             filter_focused: filter.focused,
             filter_nonempty: !filter.text().is_empty(),
+            history_clear_revision: (!history.0.is_empty()).then_some(history.1),
+            history_clear_confirmation: None,
         };
         let Some(selection) = selection else {
             return result;
@@ -780,6 +790,17 @@ impl LibraryChrome {
             return None;
         }
         crate::validate_startup_location(&entry.text).ok()
+    }
+
+    pub(crate) fn history_clear_request(&self) -> Option<ChromeAction> {
+        let selection = self.selection?;
+        if selection.kind != LibraryKind::History || self.filter_nonempty {
+            return None;
+        }
+        Some(ChromeAction::RequestHistoryClear {
+            selection,
+            revision: self.history_clear_revision?,
+        })
     }
 
     pub(crate) fn allows_removal(&self, action: ChromeAction) -> bool {
@@ -1107,31 +1128,60 @@ impl ChromeFrame {
             }
             if layout.library_filter && selection.kind != LibraryKind::Profiles {
                 let y = HEADER_HEIGHT + LIBRARY_HEIGHT;
-                let field_width = width - 88;
-                let cells = field_width.saturating_sub(12) as usize / CELL_WIDTH;
-                let label = if library.filter_focused && library.filter_label.len() > cells {
-                    format!(
-                        "...{}",
-                        &library.filter_label
-                            [library.filter_label.len() - cells.saturating_sub(3)..]
-                    )
+                let history = selection.kind == LibraryKind::History;
+                if let Some(id) = library.history_clear_confirmation.filter(|_| history) {
+                    let half = width / 2;
+                    add(
+                        ChromeRect::new(4, y, half - 6, 26),
+                        ChromeAction::CancelHistoryClear(id),
+                        "Cancel",
+                        true,
+                        false,
+                    );
+                    add(
+                        ChromeRect::new(half + 2, y, width - half - 6, 26),
+                        ChromeAction::ConfirmHistoryClear(id),
+                        "Clear all visits",
+                        true,
+                        false,
+                    );
                 } else {
-                    clipped(&library.filter_label, cells)
-                };
-                add(
-                    ChromeRect::new(4, y, field_width, 26),
-                    ChromeAction::FocusLibraryFilter(selection),
-                    &label,
-                    true,
-                    library.filter_focused,
-                );
-                add(
-                    ChromeRect::new(width - 80, y, 76, 26),
-                    ChromeAction::ClearLibraryFilter(selection),
-                    "Clear",
-                    library.filter_nonempty,
-                    false,
-                );
+                    let field_width = if history { width - 196 } else { width - 88 };
+                    let cells = field_width.saturating_sub(12) as usize / CELL_WIDTH;
+                    let label = if library.filter_focused && library.filter_label.len() > cells {
+                        format!(
+                            "...{}",
+                            &library.filter_label
+                                [library.filter_label.len() - cells.saturating_sub(3)..]
+                        )
+                    } else {
+                        clipped(&library.filter_label, cells)
+                    };
+                    add(
+                        ChromeRect::new(4, y, field_width, 26),
+                        ChromeAction::FocusLibraryFilter(selection),
+                        &label,
+                        true,
+                        library.filter_focused,
+                    );
+                    add(
+                        ChromeRect::new(field_width + 8, y, 76, 26),
+                        ChromeAction::ClearLibraryFilter(selection),
+                        "Clear",
+                        library.filter_nonempty,
+                        false,
+                    );
+                    if history {
+                        let request = library.history_clear_request();
+                        add(
+                            ChromeRect::new(width - 108, y, 104, 26),
+                            request.unwrap_or(ChromeAction::ToggleLibrary(selection.kind)),
+                            "Clear all",
+                            request.is_some(),
+                            false,
+                        );
+                    }
+                }
             }
             if layout.profile_management && selection.kind == LibraryKind::Profiles {
                 let y = HEADER_HEIGHT + LIBRARY_HEIGHT;
@@ -1489,6 +1539,53 @@ mod tests {
             .unwrap()
             .with_library(true, false);
         assert!(!short.library_open);
+    }
+
+    #[test]
+    fn history_clear_request_is_limited_to_nonempty_unfiltered_history() {
+        let app = BrowserApp::bootstrap().unwrap();
+        let window = app.windows().next().unwrap();
+        let mut history = BrowsingHistorySnapshot::default();
+        let bookmarks = BookmarksSnapshot::default();
+        let selection = LibrarySelection::new(LibraryKind::History);
+        let make = |history: &BrowsingHistorySnapshot, selection, filter: &LibraryFilter| {
+            LibraryChrome::new(
+                window,
+                Some(selection),
+                (history, 7),
+                (&bookmarks, 9),
+                test_profile(),
+                filter,
+            )
+        };
+        let mut filter = LibraryFilter::default();
+        assert_eq!(
+            make(&history, selection, &filter).history_clear_request(),
+            None
+        );
+        history.record_visit(1, "https://example.test/").unwrap();
+        assert_eq!(
+            make(&history, selection, &filter).history_clear_request(),
+            Some(ChromeAction::RequestHistoryClear {
+                selection,
+                revision: 7,
+            })
+        );
+        assert_eq!(
+            make(
+                &history,
+                LibrarySelection::new(LibraryKind::Bookmarks),
+                &filter
+            )
+            .history_clear_request(),
+            None
+        );
+        filter.focus();
+        assert!(filter.insert("example"));
+        assert_eq!(
+            make(&history, selection, &filter).history_clear_request(),
+            None
+        );
     }
 
     #[test]
