@@ -319,3 +319,8 @@ When Rarog exposes a stable published/versioned embedder package, the dependency
 Repository-owned Rust forbids unsafe by default.
 
 If native integration eventually requires unsafe code, isolate it behind the narrowest reviewed platform boundary. Do not weaken the repository-wide safety posture simply to make a dependency or convenience API compile.
+
+
+### Windows executable entry point
+
+The Windows binary uses the GUI subsystem so normal Explorer launch does not allocate a console. The same executable keeps the command-line dispatcher and process exit status; redirected stdout/stderr (PowerShell pipelines or explicit redirects) carry version and diagnostic output. Interactive failures also attempt a fixed, non-overwriting generic marker under the process temporary directory, with no URL, profile contents or raw error. This marker is best-effort and not a live error dialog or a persistent diagnostic log; an existing marker is not modified. Release packaging verifies the x86-64 PE GUI subsystem as well as version and native smoke behavior. No Web-content painting is implemented in this entry point.

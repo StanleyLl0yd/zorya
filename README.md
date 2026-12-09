@@ -83,13 +83,13 @@ Requirements:
     cargo build --locked --bin zorya
     cargo run --locked
     cargo run --locked -- --open https://example.com/
-    cargo run --locked -- --version
+    cargo run --locked -- --version | Out-String
     cargo run --locked -- --native-smoke
     cargo run --locked -- --native-http-navigation-smoke
     cargo run --locked -- --native-profile-cycle-smoke
     cargo run --locked -- --native-session-restore-persistence-smoke
 
-The `--version` path exits before native window or GPU initialization. On Windows, the native smokes exercise the real native-window/Rarog/DX12 path plus targeted navigation, tab lifecycle and profile-persistence scenarios. Windows CI runs the complete smoke matrix before retaining the debug executable as an artifact named `zorya-windows-dev-<commit SHA>` for 14 days. Linux remains a portability compile/test target where practical, even though Windows is the first product platform.
+The Windows executable uses the GUI subsystem for ordinary launch without a console. In PowerShell, pipe `--version` or diagnostic output to `Out-String`; the `--version` path exits before native window or GPU initialization. The current Rarog pin paints text placeholders rather than readable glyphs, as confirmed by physical Windows acceptance (#235). On Windows, the native smokes exercise the real native-window/Rarog/DX12 path plus targeted navigation, tab lifecycle and profile-persistence scenarios. Windows CI runs the complete smoke matrix before retaining the debug executable as an artifact named `zorya-windows-dev-<commit SHA>` for 14 days. Linux remains a portability compile/test target where practical, even though Windows is the first product platform.
 
 ## Technical Preview release
 
