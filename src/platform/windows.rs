@@ -5434,9 +5434,9 @@ impl NativeShell {
                         .and_then(|tab| tab.navigation().current_entry())
                         .map(|entry| entry.location())
                         != expected
-                    || !self.presented_document.is_some_and(|document| {
-                        document.tab() == self.tab && document != previous
-                    })
+                    || !self
+                        .presented_document
+                        .is_some_and(|document| document.tab() == self.tab && document != previous)
                     || !self.presented_chrome.as_ref().is_some_and(|frame| {
                         frame.tab == self.tab
                             && !frame.loading
