@@ -770,7 +770,10 @@ enum LibrarySmokeStage {
     RemoveBookmark,
     Home,
     HistoryClearRequest(bool),
-    HistoryClearConfirmation { cancel: bool, revision: u64 },
+    HistoryClearConfirmation {
+        cancel: bool,
+        revision: u64,
+    },
     HistoryCleared,
 }
 
@@ -4368,13 +4371,12 @@ impl NativeShell {
             },
             &self.library_filter,
         );
-        if let Some(prompt) = self.history_clear_prompt {
+        if let Some(prompt) = self.history_clear_prompt.filter(|prompt| {
             let request = prompt.request;
-            if self.chrome_context() == Some((request.profile, request.tab, request.generation))
+            self.chrome_context() == Some((request.profile, request.tab, request.generation))
                 && library.history_clear_request() == Some(request.action)
-            {
-                library.history_clear_confirmation = Some(prompt.id);
-            }
+        }) {
+            library.history_clear_confirmation = Some(prompt.id);
         }
         Ok(library)
     }
@@ -5569,9 +5571,10 @@ impl NativeShell {
                 let actual = runtime
                     .browsing_history_mutation_revision(profile)
                     .map_err(|error| error.to_string())?;
+                let expected_revision = if cancel { revision } else { revision + 1 };
                 if self.history_clear_prompt.is_some()
                     || empty == cancel
-                    || actual != if cancel { revision } else { revision + 1 }
+                    || actual != expected_revision
                 {
                     return Err("history smoke did not honor the exact confirmation".into());
                 }

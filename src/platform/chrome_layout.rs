@@ -1133,15 +1133,15 @@ impl ChromeFrame {
                     let half = width / 2;
                     add(
                         ChromeRect::new(4, y, half - 6, 26),
-                        ChromeAction::CancelHistoryClear(id),
-                        "Cancel",
+                        ChromeAction::ConfirmHistoryClear(id),
+                        "Clear all visits",
                         true,
                         false,
                     );
                     add(
                         ChromeRect::new(half + 2, y, width - half - 6, 26),
-                        ChromeAction::ConfirmHistoryClear(id),
-                        "Clear all visits",
+                        ChromeAction::CancelHistoryClear(id),
+                        "Cancel",
                         true,
                         false,
                     );
