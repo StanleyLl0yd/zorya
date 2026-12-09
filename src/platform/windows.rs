@@ -5354,9 +5354,10 @@ impl NativeShell {
                             && frame.buttons.iter().any(|button| {
                                 button.action == ChromeAction::Home && !button.enabled
                             })
-                            && frame.buttons.iter().any(|button| {
-                                button.action == ChromeAction::Back && button.enabled
-                            })
+                            && frame
+                                .buttons
+                                .iter()
+                                .any(|button| button.action == ChromeAction::Back && button.enabled)
                     })
                 {
                     return Err("home smoke did not present the committed local start page".into());

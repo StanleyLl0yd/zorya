@@ -1344,7 +1344,8 @@ mod tests {
             .unwrap()
             .intent()
             .id();
-        app.commit_navigation(window, tab, navigation, start).unwrap();
+        app.commit_navigation(window, tab, navigation, start)
+            .unwrap();
         assert!(!home_available(app.window(window).unwrap()));
 
         let remote = "https://example.test/";
@@ -1362,7 +1363,8 @@ mod tests {
             .unwrap()
             .intent()
             .id();
-        app.commit_navigation(window, tab, navigation, remote).unwrap();
+        app.commit_navigation(window, tab, navigation, remote)
+            .unwrap();
         assert!(home_available(app.window(window).unwrap()));
     }
 
