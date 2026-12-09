@@ -632,17 +632,17 @@ struct PendingProfileLockRelease {
     purpose: ProfileLockReleasePurpose,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PendingNativeTabCreate {
     target: AsyncTarget,
     kind: NativeTabCreateKind,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum NativeTabCreateKind {
     New {
+        profile: ProfileId,
         navigation: NavigationId,
         activate_after_create: bool,
+        location: Option<String>,
     },
     Restored {
         profile: ProfileId,
@@ -720,6 +720,7 @@ struct PendingChromeAction {
     generation: PresentationGeneration,
     action: ChromeAction,
     document: Option<EngineCommittedDocumentAuthority>,
+    open_library_in_new_tab: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -753,7 +754,10 @@ enum LibrarySmokeStage {
     BookmarkFilterMissing,
     BookmarkFilterCleared,
     BookmarksFiltered,
-    BookmarkNavigation(EngineCommittedDocumentAuthority),
+    BookmarkNewTab {
+        source: TabId,
+        previous: EngineCommittedDocumentAuthority,
+    },
     History,
     HistoryNavigation(EngineCommittedDocumentAuthority),
     RemoveHistory,
@@ -1440,7 +1444,7 @@ impl NativeShell {
                 }
                 self.click_library_smoke_button(event_loop, ChromeAction::ReopenClosedTab)?;
                 self.session_restore_reopened_tab =
-                    self.pending_tab_create.map(|pending| pending.target.tab());
+                    self.pending_tab_create.as_ref().map(|pending| pending.target.tab());
                 if self.session_restore_reopened_tab.is_none() {
                     return Err("reopen smoke did not dispatch View creation".into());
                 }
@@ -3925,6 +3929,14 @@ impl NativeShell {
     }
 
     fn start_new_tab_with_activation(&mut self, activate_after_create: bool) -> Result<(), String> {
+        self.start_new_tab_with_location(activate_after_create, None)
+    }
+
+    fn start_new_tab_with_location(
+        &mut self,
+        activate_after_create: bool,
+        location: Option<String>,
+    ) -> Result<(), String> {
         if self.profile_transition_in_progress() {
             return Ok(());
         }
@@ -3941,6 +3953,7 @@ impl NativeShell {
             return Ok(());
         }
 
+        let profile = self.active_profile_id()?;
         let effect = self
             .browser
             .dispatch_browser_command(self.browser_window, BrowserCommand::NewTab)
@@ -3992,8 +4005,10 @@ impl NativeShell {
         self.pending_tab_create = Some(PendingNativeTabCreate {
             target,
             kind: NativeTabCreateKind::New {
+                profile,
                 navigation,
                 activate_after_create,
+                location,
             },
         });
         Ok(())
@@ -4544,6 +4559,7 @@ impl NativeShell {
         selection: LibrarySelection,
         id: LibraryEntryId,
         revision: u64,
+        in_new_tab: bool,
     ) -> Result<(), String> {
         if self.library != Some(selection) || self.active_profile_id()? != profile {
             return Ok(());
@@ -4556,10 +4572,16 @@ impl NativeShell {
         let Some(location) = self.library_chrome()?.resolve(action) else {
             return Ok(());
         };
+        if in_new_tab && !self.native_tab_capacity_available() {
+            return Ok(());
+        }
         self.library_filter.reset();
         self.library = None;
         self.profile_name_editor = None;
         self.pending_scroll = None;
+        if in_new_tab {
+            return self.start_new_tab_with_location(true, Some(location));
+        }
         let start = self
             .browser
             .begin_navigation(self.browser_window, self.tab, location)
@@ -4807,6 +4829,8 @@ impl NativeShell {
             generation,
             action,
             document: self.presented_document,
+            open_library_in_new_tab: matches!(action, ChromeAction::OpenLibraryItem { .. })
+                && self.modifiers == ModifiersState::CONTROL,
         };
         if self.pending_frame.is_pending() {
             self.pending_chrome_action = Some(pending);
@@ -4968,7 +4992,13 @@ impl NativeShell {
                 selection,
                 id,
                 revision,
-            } => self.open_library_item(pending.profile, selection, id, revision),
+            } => self.open_library_item(
+                pending.profile,
+                selection,
+                id,
+                revision,
+                pending.open_library_in_new_tab,
+            ),
             ChromeAction::RemoveLibraryItem {
                 selection,
                 id,
@@ -5303,16 +5333,35 @@ impl NativeShell {
                     .library
                     .filter(|selection| selection.kind == kind && selection.page == 0)
                     .ok_or_else(|| "library smoke lost its selection".to_string())?;
-                self.click_library_smoke_button(
+                let source = self.tab;
+                let open_in_new_tab = kind == LibraryKind::Bookmarks;
+                if open_in_new_tab {
+                    self.modifiers = ModifiersState::CONTROL;
+                }
+                let result = self.click_library_smoke_button(
                     event_loop,
                     ChromeAction::OpenLibraryItem {
                         selection,
                         id,
                         revision,
                     },
-                )?;
+                );
+                if open_in_new_tab {
+                    self.modifiers = ModifiersState::empty();
+                }
+                result?;
                 if !self.library_filter.text().is_empty() || self.library_filter.focused {
                     return Err("library navigation did not discard the filter".into());
+                }
+                if open_in_new_tab {
+                    if self.pending_tab_create.is_none() || self.tab != source {
+                        return Err("library smoke did not request a fresh tab".into());
+                    }
+                    self.library_smoke_stage = Some(LibrarySmokeStage::BookmarkNewTab {
+                        source,
+                        previous: document,
+                    });
+                    return Ok(());
                 }
                 let navigation = self
                     .pending_navigation_targets
@@ -5322,13 +5371,7 @@ impl NativeShell {
                 self.startup_navigation = Some(navigation);
                 self.http_smoke_committed = false;
                 self.http_smoke_frame = None;
-                self.library_smoke_stage = Some(match kind {
-                    LibraryKind::Bookmarks => LibrarySmokeStage::BookmarkNavigation(document),
-                    LibraryKind::History => LibrarySmokeStage::HistoryNavigation(document),
-                    LibraryKind::Profiles => {
-                        return Err("profile panel is not a library smoke stage".into());
-                    }
-                });
+                self.library_smoke_stage = Some(LibrarySmokeStage::HistoryNavigation(document));
                 Ok(())
             }
             LibrarySmokeStage::Home => {
@@ -5366,8 +5409,52 @@ impl NativeShell {
                 self.shutdown(event_loop);
                 Ok(())
             }
-            LibrarySmokeStage::BookmarkNavigation(previous)
-            | LibrarySmokeStage::HistoryNavigation(previous) => {
+            LibrarySmokeStage::BookmarkNewTab { source, previous } => {
+                if self.pending_tab_create.is_some()
+                    || self.pending_navigation_targets.contains_key(&self.tab)
+                {
+                    return Ok(());
+                }
+                if self.needs_redraw {
+                    self.request_redraw();
+                    return Ok(());
+                }
+                let window = self
+                    .browser
+                    .window(self.browser_window)
+                    .ok_or_else(|| "library smoke lost its browser window".to_string())?;
+                let expected = self.http_smoke_location.as_deref();
+                if self.tab == source
+                    || window.active_tab_id() != Some(self.tab)
+                    || window.active_committed_location() != expected
+                    || window
+                        .tab(source)
+                        .and_then(|tab| tab.navigation().current_entry())
+                        .map(|entry| entry.location())
+                        != expected
+                    || !self.presented_document.is_some_and(|document| {
+                        document.tab() == self.tab && document != previous
+                    })
+                    || !self.presented_chrome.as_ref().is_some_and(|frame| {
+                        frame.tab == self.tab
+                            && !frame.loading
+                            && !frame.failed
+                            && !frame.editing
+                            && Some(frame.address.as_str()) == expected
+                    })
+                {
+                    return Err(
+                        "library smoke did not preserve the source and open a fresh tab".into(),
+                    );
+                }
+                self.click_library_smoke_button(
+                    event_loop,
+                    ChromeAction::ToggleLibrary(LibraryKind::History),
+                )?;
+                self.library_smoke_stage = Some(LibrarySmokeStage::History);
+                self.start_frame()
+            }
+            LibrarySmokeStage::HistoryNavigation(previous) => {
                 if self.http_smoke_committed && self.http_smoke_frame == Some(target) {
                     if self
                         .presented_document
@@ -5380,21 +5467,12 @@ impl NativeShell {
                     {
                         return Err("library smoke did not present a fresh fixture document".into());
                     }
-                    if matches!(stage, LibrarySmokeStage::BookmarkNavigation(_)) {
-                        self.click_library_smoke_button(
-                            event_loop,
-                            ChromeAction::ToggleLibrary(LibraryKind::History),
-                        )?;
-                        self.library_smoke_stage = Some(LibrarySmokeStage::History);
-                        self.start_frame()
-                    } else {
-                        self.click_library_smoke_button(
-                            event_loop,
-                            ChromeAction::ToggleLibrary(LibraryKind::History),
-                        )?;
-                        self.library_smoke_stage = Some(LibrarySmokeStage::RemoveHistory);
-                        self.start_frame()
-                    }
+                    self.click_library_smoke_button(
+                        event_loop,
+                        ChromeAction::ToggleLibrary(LibraryKind::History),
+                    )?;
+                    self.library_smoke_stage = Some(LibrarySmokeStage::RemoveHistory);
+                    self.start_frame()
                 } else if self.http_smoke_committed {
                     self.dispatch_http_smoke_frame()
                 } else {
@@ -5830,23 +5908,29 @@ impl NativeShell {
         target: AsyncTarget,
         result: Result<(), String>,
     ) -> Result<(), String> {
-        let Some(pending) = self.pending_tab_create else {
-            return Ok(());
-        };
-        if pending.target != target {
+        if self
+            .pending_tab_create
+            .as_ref()
+            .is_none_or(|pending| pending.target != target)
+        {
             return Ok(());
         }
-        self.pending_tab_create = None;
+        let pending = self
+            .pending_tab_create
+            .take()
+            .expect("exact pending tab creation");
 
         if !self.target_alive(target) {
             return Err("native View creation completed for a missing tab".into());
         }
 
-        let (navigation, activate_after_create) = match pending.kind {
+        let (profile, navigation, activate_after_create, location) = match pending.kind {
             NativeTabCreateKind::New {
+                profile,
                 navigation,
                 activate_after_create,
-            } => (navigation, activate_after_create),
+                location,
+            } => (profile, navigation, activate_after_create, location),
             NativeTabCreateKind::Restored { profile, action } => {
                 let intent = action.activation().intent();
                 if self.active_profile_id()? != profile
@@ -5902,6 +5986,9 @@ impl NativeShell {
             return Err(error);
         }
 
+        if self.active_profile_id()? != profile || target.window() != self.browser_window {
+            return Err("new View completion does not match its live owner".into());
+        }
         let commit = self
             .browser
             .commit_navigation(
@@ -5911,12 +5998,18 @@ impl NativeShell {
                 START_LOCATION,
             )
             .map_err(|error| format!("failed to commit new-tab navigation: {error}"))?;
-        let profile = self.active_profile_id()?;
         self.record_navigation_commit(profile, commit)?;
         self.materialized_tabs.insert(target.tab());
         self.synchronize_session_restore()?;
 
         if activate_after_create {
+            if let Some(location) = location {
+                let navigation = self
+                    .browser
+                    .begin_navigation(self.browser_window, target.tab(), location)
+                    .map_err(|error| error.to_string())?;
+                self.dispatch_navigation_start(target.tab(), navigation)?;
+            }
             let start = self
                 .browser
                 .begin_tab_activation(self.browser_window, target.tab())
