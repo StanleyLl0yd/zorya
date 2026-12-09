@@ -689,6 +689,49 @@ mod tests {
     }
 
     #[test]
+    fn renamed_bookmark_preserves_identity_and_url_after_older_save() {
+        let root = TempRoot::new();
+        let mut runtime = ProfileRuntime::new();
+        let profile = load_profile(&mut runtime, root.path());
+        let location = "https://example.test/work";
+        let id = runtime.add_bookmark(profile, "", location).unwrap();
+        let other = runtime.add_bookmark(profile, "Other", location).unwrap();
+        let old = runtime.begin_bookmarks_save(profile).unwrap();
+
+        assert!(
+            runtime
+                .update_bookmark(profile, id, "Work portal", location)
+                .unwrap()
+        );
+        let completion = old.execute();
+        assert!(completion.result().is_ok());
+        runtime.complete_bookmarks_save(completion).unwrap();
+        assert!(runtime.bookmarks_is_dirty(profile).unwrap());
+        let snapshot = runtime.active_bookmarks(profile).unwrap();
+        assert_eq!(snapshot.bookmark(id).unwrap().title(), "Work portal");
+        assert_eq!(snapshot.bookmark(id).unwrap().location(), location);
+        assert_eq!(snapshot.bookmark(other).unwrap().title(), "Other");
+
+        let completion = runtime
+            .begin_bookmarks_save_if_dirty(profile)
+            .unwrap()
+            .unwrap()
+            .execute();
+        assert!(completion.result().is_ok());
+        runtime.complete_bookmarks_save(completion).unwrap();
+        let persisted = BookmarksStore::open(root.path())
+            .unwrap()
+            .load()
+            .unwrap()
+            .into_snapshot();
+        assert_eq!(persisted.len(), 2);
+        assert_eq!(persisted.bookmark(id).unwrap().title(), "Work portal");
+        assert_eq!(persisted.bookmark(id).unwrap().location(), location);
+        assert_eq!(persisted.bookmark(other).unwrap().title(), "Other");
+        assert!(!runtime.bookmarks_is_dirty(profile).unwrap());
+    }
+
+    #[test]
     fn removing_one_bookmark_survives_an_older_in_flight_save() {
         let root = TempRoot::new();
         let mut runtime = ProfileRuntime::new();

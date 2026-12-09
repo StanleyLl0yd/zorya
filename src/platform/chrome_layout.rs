@@ -267,9 +267,9 @@ pub(crate) enum ChromeAction {
         revision: u64,
     },
     CycleColorScheme(ColorSchemePreference),
-    EditProfileName(ProfileNameTarget),
-    SubmitProfileName(ProfileNameTarget),
-    CancelProfileName(ProfileNameTarget),
+    EditLibraryName(LibraryNameTarget),
+    SubmitLibraryName(LibraryNameTarget),
+    CancelLibraryName(LibraryNameTarget),
 }
 
 impl ChromeAction {
@@ -290,7 +290,7 @@ impl ChromeAction {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ProfileNameTarget {
+pub(crate) enum LibraryNameTarget {
     Create {
         revision: u64,
     },
@@ -300,17 +300,22 @@ pub(crate) enum ProfileNameTarget {
         revision: u64,
         generation: u64,
     },
+    Bookmark {
+        selection: LibrarySelection,
+        id: BookmarkId,
+        revision: u64,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct ProfileNameEditor {
-    pub(crate) target: ProfileNameTarget,
+pub(crate) struct LibraryNameEditor {
+    pub(crate) target: LibraryNameTarget,
     text: String,
     selected: bool,
 }
 
-impl ProfileNameEditor {
-    pub(crate) fn new(target: ProfileNameTarget) -> Self {
+impl LibraryNameEditor {
+    pub(crate) fn new(target: LibraryNameTarget) -> Self {
         Self {
             target,
             text: String::new(),
@@ -318,14 +323,29 @@ impl ProfileNameEditor {
         }
     }
 
+    pub(crate) fn for_bookmark(target: LibraryNameTarget, title: String) -> Self {
+        Self {
+            target,
+            text: title,
+            selected: true,
+        }
+    }
+
     pub(crate) fn text(&self) -> &str {
         &self.text
+    }
+
+    fn max_bytes(&self) -> usize {
+        match self.target {
+            LibraryNameTarget::Bookmark { .. } => crate::MAX_BOOKMARK_TITLE_BYTES,
+            _ => crate::MAX_PROFILE_DISPLAY_NAME_BYTES,
+        }
     }
 
     pub(crate) fn accepts(&self, action: ChromeAction) -> bool {
         matches!(
             action,
-            ChromeAction::SubmitProfileName(target) | ChromeAction::CancelProfileName(target)
+            ChromeAction::SubmitLibraryName(target) | ChromeAction::CancelLibraryName(target)
                 if target == self.target
         )
     }
@@ -347,7 +367,7 @@ impl ProfileNameEditor {
         let retained = if self.selected { 0 } else { self.text.len() };
         if input.is_empty()
             || !input.bytes().all(|byte| (b' '..=b'~').contains(&byte))
-            || input.len() > crate::MAX_PROFILE_DISPLAY_NAME_BYTES.saturating_sub(retained)
+            || input.len() > self.max_bytes().saturating_sub(retained)
         {
             return false;
         }
@@ -360,7 +380,13 @@ impl ProfileNameEditor {
     }
 
     pub(crate) fn is_valid(&self) -> bool {
-        crate::ProfileDisplayName::new(self.text.clone()).is_ok()
+        match self.target {
+            LibraryNameTarget::Bookmark { .. } => {
+                self.text.len() <= self.max_bytes()
+                    && self.text.bytes().all(|byte| (b' '..=b'~').contains(&byte))
+            }
+            _ => crate::ProfileDisplayName::new(self.text.clone()).is_ok(),
+        }
     }
 }
 
@@ -606,8 +632,9 @@ pub(crate) fn clipped(text: &str, cells: usize) -> String {
 
 struct LibraryEntry {
     action: ChromeAction,
-    rename: Option<ProfileNameTarget>,
+    rename: Option<LibraryNameTarget>,
     text: String,
+    bookmark_title: Option<String>,
     enabled: bool,
     selected: bool,
 }
@@ -620,7 +647,7 @@ pub(crate) struct ProfileChrome<'a> {
     pub(crate) entries: &'a [ProfileCatalogEntry],
     pub(crate) revision: u64,
     pub(crate) unavailable: bool,
-    pub(crate) editor: Option<&'a ProfileNameEditor>,
+    pub(crate) editor: Option<&'a LibraryNameEditor>,
 }
 
 pub(crate) struct LibraryChrome {
@@ -634,7 +661,7 @@ pub(crate) struct LibraryChrome {
     confirm_close_multiple: bool,
     profile_unavailable: bool,
     profile_revision: u64,
-    editor: Option<ProfileNameEditor>,
+    editor: Option<LibraryNameEditor>,
     filter_label: String,
     filter_focused: bool,
     filter_nonempty: bool,
@@ -689,15 +716,23 @@ impl LibraryChrome {
             return result;
         };
         let offset = selection.page.saturating_mul(LIBRARY_ROWS);
-        let mut add = |id, revision, location: &str| {
+        let mut add = |id, revision, location: &str, title: Option<&str>| {
             result.entries.push(LibraryEntry {
                 action: ChromeAction::OpenLibraryItem {
                     selection,
                     id,
                     revision,
                 },
-                rename: None,
+                rename: match id {
+                    LibraryEntryId::Bookmark(id) => Some(LibraryNameTarget::Bookmark {
+                        selection,
+                        id,
+                        revision,
+                    }),
+                    _ => None,
+                },
                 text: location.to_owned(),
+                bookmark_title: title.map(str::to_owned),
                 enabled: crate::validate_startup_location(location).is_ok(),
                 selected: false,
             });
@@ -714,6 +749,7 @@ impl LibraryChrome {
                             LibraryEntryId::Visit(visit.id()),
                             history.1,
                             visit.location(),
+                            None,
                         );
                     }
                     count += 1;
@@ -726,7 +762,9 @@ impl LibraryChrome {
             LibraryKind::Bookmarks => {
                 let mut count = 0;
                 for bookmark in bookmarks.0.bookmarks().iter().rev() {
-                    if !bookmark.location().contains(filter.text()) {
+                    if !bookmark.location().contains(filter.text())
+                        && !bookmark.title().contains(filter.text())
+                    {
                         continue;
                     }
                     if count >= offset && count - offset < LIBRARY_ROWS {
@@ -734,6 +772,7 @@ impl LibraryChrome {
                             LibraryEntryId::Bookmark(bookmark.id()),
                             bookmarks.1,
                             bookmark.location(),
+                            Some(bookmark.title()),
                         );
                     }
                     count += 1;
@@ -762,13 +801,14 @@ impl LibraryChrome {
                             storage_id: id,
                             revision: profile.revision,
                         },
-                        rename: Some(ProfileNameTarget::Rename {
+                        rename: Some(LibraryNameTarget::Rename {
                             selection,
                             storage_id: id,
                             revision: profile.revision,
                             generation: metadata.generation(),
                         }),
                         text: format!("{}. {}", index + 1, metadata.display_name()),
+                        bookmark_title: None,
                         enabled: id != profile.active,
                         selected: id == profile.active,
                     });
@@ -821,7 +861,13 @@ impl LibraryChrome {
                 .any(|entry| entry.enabled && entry.action == action)
     }
 
-    pub(crate) fn allows_profile_name(&self, target: ProfileNameTarget) -> bool {
+    pub(crate) fn allows_library_name(&self, target: LibraryNameTarget) -> bool {
+        if matches!(target, LibraryNameTarget::Bookmark { .. }) {
+            return self
+                .entries
+                .iter()
+                .any(|entry| entry.rename == Some(target));
+        }
         if self.profile_unavailable
             || !self
                 .selection
@@ -830,11 +876,12 @@ impl LibraryChrome {
             return false;
         }
         match target {
-            ProfileNameTarget::Create { revision } => revision == self.profile_revision,
-            ProfileNameTarget::Rename { .. } => self
+            LibraryNameTarget::Create { revision } => revision == self.profile_revision,
+            LibraryNameTarget::Rename { .. } => self
                 .entries
                 .iter()
                 .any(|entry| entry.rename == Some(target)),
+            LibraryNameTarget::Bookmark { .. } => false,
         }
     }
 }
@@ -1086,17 +1133,25 @@ impl ChromeFrame {
             }
             for (index, entry) in library.entries.iter().enumerate() {
                 let y = HEADER_HEIGHT + index as u32 * LIBRARY_ROW_HEIGHT;
-                let rename = entry.rename.filter(|_| layout.profile_management);
+                let rename = entry.rename.filter(|target| match target {
+                    LibraryNameTarget::Bookmark { .. } => layout.library_filter,
+                    _ => layout.profile_management,
+                });
                 let removal = entry.action.removal();
-                let row_width = if rename.is_some() || removal.is_some() {
-                    width - 96
+                let controls = u32::from(rename.is_some()) + u32::from(removal.is_some());
+                let row_width = width - 8 - controls * 88;
+                let cells = row_width.saturating_sub(12) as usize / CELL_WIDTH;
+                let label = if let Some(title) = entry
+                    .bookmark_title
+                    .as_deref()
+                    .filter(|title| !title.is_empty() && cells >= 12)
+                {
+                    let title = clipped(title, cells / 3);
+                    let location = clipped(&entry.text, cells - title.len() - 3);
+                    format!("{title} | {location}")
                 } else {
-                    width - 8
+                    clipped(&entry.text, cells)
                 };
-                let label = clipped(
-                    &entry.text,
-                    row_width.saturating_sub(12) as usize / CELL_WIDTH,
-                );
                 add(
                     ChromeRect::new(4, y, row_width, 26),
                     entry.action,
@@ -1115,10 +1170,10 @@ impl ChromeFrame {
                 }
                 if let Some(target) = rename {
                     add(
-                        ChromeRect::new(width - 88, y, 84, 26),
-                        ChromeAction::EditProfileName(target),
+                        ChromeRect::new(row_width + 8, y, 84, 26),
+                        ChromeAction::EditLibraryName(target),
                         "Rename",
-                        library.editor.is_none() && library.allows_profile_name(target),
+                        library.editor.is_none() && library.allows_library_name(target),
                         library
                             .editor
                             .as_ref()
@@ -1126,7 +1181,10 @@ impl ChromeFrame {
                     );
                 }
             }
-            if layout.library_filter && selection.kind != LibraryKind::Profiles {
+            if layout.library_filter
+                && selection.kind != LibraryKind::Profiles
+                && library.editor.is_none()
+            {
                 let y = HEADER_HEIGHT + LIBRARY_HEIGHT;
                 let history = selection.kind == LibraryKind::History;
                 if let Some(id) = library.history_clear_confirmation.filter(|_| history) {
@@ -1183,13 +1241,17 @@ impl ChromeFrame {
                     }
                 }
             }
-            if layout.profile_management && selection.kind == LibraryKind::Profiles {
+            if (layout.profile_management && selection.kind == LibraryKind::Profiles)
+                || (layout.library_filter
+                    && selection.kind == LibraryKind::Bookmarks
+                    && library.editor.is_some())
+            {
                 let y = HEADER_HEIGHT + LIBRARY_HEIGHT;
                 if let Some(editor) = &library.editor {
                     let field_width = width - 168;
                     let cells = field_width.saturating_sub(12) as usize / CELL_WIDTH;
                     let prefix = if editor.selected { "All: " } else { "Name: " };
-                    let label = format!("{prefix}{}", editor.text());
+                    let label = display_ascii(&format!("{prefix}{}", editor.text()));
                     let label = if label.len() > cells {
                         format!("...{}", &label[label.len() - cells.saturating_sub(3)..])
                     } else {
@@ -1197,37 +1259,38 @@ impl ChromeFrame {
                     };
                     add(
                         ChromeRect::new(4, y, field_width, 26),
-                        ChromeAction::SubmitProfileName(editor.target),
+                        ChromeAction::SubmitLibraryName(editor.target),
                         &label,
                         false,
                         true,
                     );
                     add(
                         ChromeRect::new(width - 160, y, 76, 26),
-                        ChromeAction::SubmitProfileName(editor.target),
+                        ChromeAction::SubmitLibraryName(editor.target),
                         match editor.target {
-                            ProfileNameTarget::Create { .. } => "Create",
-                            ProfileNameTarget::Rename { .. } => "Save",
+                            LibraryNameTarget::Create { .. } => "Create",
+                            LibraryNameTarget::Rename { .. }
+                            | LibraryNameTarget::Bookmark { .. } => "Save",
                         },
-                        editor.is_valid() && library.allows_profile_name(editor.target),
+                        editor.is_valid() && library.allows_library_name(editor.target),
                         false,
                     );
                     add(
                         ChromeRect::new(width - 80, y, 76, 26),
-                        ChromeAction::CancelProfileName(editor.target),
+                        ChromeAction::CancelLibraryName(editor.target),
                         "Cancel",
                         true,
                         false,
                     );
                 } else {
-                    let target = ProfileNameTarget::Create {
+                    let target = LibraryNameTarget::Create {
                         revision: library.profile_revision,
                     };
                     add(
                         ChromeRect::new(4, y, width - 210, 26),
-                        ChromeAction::EditProfileName(target),
+                        ChromeAction::EditLibraryName(target),
                         "New profile",
-                        library.allows_profile_name(target),
+                        library.allows_library_name(target),
                         false,
                     );
                     add(
@@ -1542,6 +1605,57 @@ mod tests {
     }
 
     #[test]
+    fn named_bookmark_filter_keeps_url_and_exact_edit_identity_separate() {
+        let app = BrowserApp::bootstrap().unwrap();
+        let window = app.windows().next().unwrap();
+        let history = BrowsingHistorySnapshot::default();
+        let mut bookmarks = BookmarksSnapshot::default();
+        let id = bookmarks
+            .add_bookmark("Work portal", "https://example.test/work")
+            .unwrap();
+        let selection = LibrarySelection::new(LibraryKind::Bookmarks);
+        let mut filter = LibraryFilter::default();
+        filter.focus();
+        assert!(filter.insert("Work portal"));
+        let library = LibraryChrome::new(
+            window,
+            Some(selection),
+            (&history, 1),
+            (&bookmarks, 7),
+            test_profile(),
+            &filter,
+        );
+        let target = LibraryNameTarget::Bookmark {
+            selection,
+            id,
+            revision: 7,
+        };
+        assert!(library.allows_library_name(target));
+        assert_eq!(library.entries.len(), 1);
+        assert_eq!(
+            library.resolve(library.entries[0].action).as_deref(),
+            Some("https://example.test/work")
+        );
+        assert!(!library.allows_library_name(LibraryNameTarget::Bookmark {
+            selection,
+            id,
+            revision: 6,
+        }));
+        let mut editor = LibraryNameEditor::for_bookmark(target, "Work portal".into());
+        assert!(editor.is_valid());
+        assert!(!editor.insert("\n"));
+        assert_eq!(editor.text(), "Work portal");
+        assert!(editor.insert("Updated"));
+        assert_eq!(editor.text(), "Updated");
+        editor.select_all();
+        editor.backspace();
+        assert!(editor.is_valid());
+        assert!(editor.text().is_empty());
+        assert!(editor.insert(&"a".repeat(crate::MAX_BOOKMARK_TITLE_BYTES)));
+        assert!(!editor.insert("a"));
+    }
+
+    #[test]
     fn history_clear_request_is_limited_to_nonempty_unfiltered_history() {
         let app = BrowserApp::bootstrap().unwrap();
         let window = app.windows().next().unwrap();
@@ -1630,10 +1744,10 @@ mod tests {
         assert_eq!(library.entries.len(), 3);
         assert!(library.entries[0].selected);
         assert!(!library.allows_profile_selection(library.entries[0].action));
-        assert!(library.allows_profile_name(library.entries[0].rename.unwrap()));
+        assert!(library.allows_library_name(library.entries[0].rename.unwrap()));
         let rename = library.entries[1].rename.unwrap();
-        assert!(library.allows_profile_name(rename));
-        let ProfileNameTarget::Rename {
+        assert!(library.allows_library_name(rename));
+        let LibraryNameTarget::Rename {
             selection,
             storage_id,
             revision,
@@ -1642,13 +1756,13 @@ mod tests {
         else {
             panic!("expected rename target");
         };
-        assert!(!library.allows_profile_name(ProfileNameTarget::Rename {
+        assert!(!library.allows_library_name(LibraryNameTarget::Rename {
             selection,
             storage_id,
             revision,
             generation: generation + 1,
         }));
-        assert!(library.allows_profile_name(ProfileNameTarget::Create { revision: 1 }));
+        assert!(library.allows_library_name(LibraryNameTarget::Create { revision: 1 }));
         let action = library.entries[1].action;
         assert!(library.allows_profile_selection(action));
         assert_eq!(library.resolve(action), None);
@@ -1661,8 +1775,8 @@ mod tests {
             &LibraryFilter::default(),
         );
         assert!(!refreshed.allows_profile_selection(action));
-        assert!(!refreshed.allows_profile_name(rename));
-        assert!(!refreshed.allows_profile_name(ProfileNameTarget::Create { revision: 1 }));
+        assert!(!refreshed.allows_library_name(rename));
+        assert!(!refreshed.allows_library_name(LibraryNameTarget::Create { revision: 1 }));
         let next = LibraryChrome::new(
             window,
             Some(LibrarySelection {
@@ -1676,13 +1790,13 @@ mod tests {
         );
         assert_eq!(next.entries.len(), 2);
         assert!(!next.allows_profile_selection(action));
-        assert!(!next.allows_profile_name(rename));
+        assert!(!next.allows_library_name(rename));
         std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn profile_name_editor_is_bounded_and_rejects_invalid_names() {
-        let mut editor = ProfileNameEditor::new(ProfileNameTarget::Create { revision: 1 });
+        let mut editor = LibraryNameEditor::new(LibraryNameTarget::Create { revision: 1 });
         assert!(!editor.is_valid());
         assert!(!editor.insert("\n"));
         assert!(!editor.insert("é"));
@@ -1700,14 +1814,14 @@ mod tests {
         assert_eq!(editor.text().len(), crate::MAX_PROFILE_DISPLAY_NAME_BYTES);
         editor.backspace();
         assert!(editor.text().is_empty());
-        assert!(editor.accepts(ChromeAction::SubmitProfileName(editor.target)));
+        assert!(editor.accepts(ChromeAction::SubmitLibraryName(editor.target)));
         assert!(
-            !editor.accepts(ChromeAction::SubmitProfileName(ProfileNameTarget::Create {
+            !editor.accepts(ChromeAction::SubmitLibraryName(LibraryNameTarget::Create {
                 revision: 2
             }))
         );
         assert!(
-            !editor.accepts(ChromeAction::CancelProfileName(ProfileNameTarget::Create {
+            !editor.accepts(ChromeAction::CancelLibraryName(LibraryNameTarget::Create {
                 revision: 2
             }))
         );
