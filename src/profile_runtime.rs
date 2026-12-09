@@ -1567,6 +1567,20 @@ impl ProfileRuntime {
         Ok(&mut active.browsing_history)
     }
 
+    pub fn clear_browsing_history_if_current(
+        &mut self,
+        profile: ProfileId,
+        revision: u64,
+    ) -> Result<bool, ProfileRuntimeError> {
+        if self.browsing_history_mutation_revision(profile)? != revision
+            || self.active_browsing_history(profile)?.is_empty()
+        {
+            return Ok(false);
+        }
+        self.active_browsing_history_mut(profile)?.clear();
+        Ok(true)
+    }
+
     pub fn begin_browsing_history_save_if_dirty(
         &mut self,
         profile: ProfileId,
@@ -2335,6 +2349,13 @@ mod tests {
             })
         );
         assert!(runtime.active_browsing_history(second).unwrap().is_empty());
+        assert_eq!(
+            runtime.clear_browsing_history_if_current(first, 0),
+            Err(ProfileRuntimeError::StaleProfile {
+                expected: Some(second),
+                actual: first,
+            })
+        );
     }
 
     #[test]
@@ -2878,6 +2899,90 @@ mod tests {
         assert_eq!(persisted.len(), 1);
         assert_eq!(persisted.visits()[0].id(), kept);
         assert_eq!(persisted.visits()[0].location(), location);
+    }
+
+    #[test]
+    fn clear_history_requires_current_revision_and_survives_older_save() {
+        let root = TempRoot::new();
+        let mut runtime = ProfileRuntime::new();
+        let profile = load_profile(&mut runtime, root.path());
+        runtime
+            .add_bookmark(profile, "Keep", "https://example.test/keep")
+            .unwrap();
+        let bookmarks = runtime.active_bookmarks(profile).unwrap().clone();
+        assert!(
+            !runtime
+                .clear_browsing_history_if_current(profile, 0)
+                .unwrap()
+        );
+        runtime
+            .record_committed_navigation(
+                profile,
+                100,
+                committed_navigation("https://example.test/first"),
+            )
+            .unwrap();
+        let old_save = runtime.begin_browsing_history_save(profile).unwrap();
+        let stale = runtime.browsing_history_mutation_revision(profile).unwrap();
+        let last = runtime
+            .record_committed_navigation(
+                profile,
+                200,
+                committed_navigation("https://example.test/second"),
+            )
+            .unwrap()
+            .id();
+        assert!(
+            !runtime
+                .clear_browsing_history_if_current(profile, stale)
+                .unwrap()
+        );
+        assert_eq!(runtime.active_browsing_history(profile).unwrap().len(), 2);
+        let current = runtime.browsing_history_mutation_revision(profile).unwrap();
+        assert!(
+            runtime
+                .clear_browsing_history_if_current(profile, current)
+                .unwrap()
+        );
+        assert!(
+            !runtime
+                .clear_browsing_history_if_current(profile, current)
+                .unwrap()
+        );
+        assert_eq!(
+            runtime.browsing_history_mutation_revision(profile).unwrap(),
+            current + 1
+        );
+        assert!(runtime.active_browsing_history(profile).unwrap().is_empty());
+        assert_eq!(runtime.active_bookmarks(profile).unwrap(), &bookmarks);
+        let completion = old_save.execute();
+        assert!(completion.result().is_ok());
+        runtime.complete_browsing_history_save(completion).unwrap();
+        assert!(runtime.browsing_history_is_dirty(profile).unwrap());
+        assert!(runtime.active_browsing_history(profile).unwrap().is_empty());
+        let completion = runtime
+            .begin_browsing_history_save_if_dirty(profile)
+            .unwrap()
+            .unwrap()
+            .execute();
+        assert!(completion.result().is_ok());
+        runtime.complete_browsing_history_save(completion).unwrap();
+        let persisted = BrowsingHistoryStore::open(root.path())
+            .unwrap()
+            .load()
+            .unwrap()
+            .into_snapshot();
+        assert!(persisted.is_empty());
+        assert!(!runtime.browsing_history_is_dirty(profile).unwrap());
+        let next = runtime
+            .record_committed_navigation(
+                profile,
+                300,
+                committed_navigation("https://example.test/new"),
+            )
+            .unwrap()
+            .id();
+        assert!(next.get() > last.get());
     }
 
     #[test]

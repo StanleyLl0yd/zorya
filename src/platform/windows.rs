@@ -723,6 +723,12 @@ struct PendingChromeAction {
     open_library_in_new_tab: bool,
 }
 
+#[derive(Clone, Copy)]
+struct HistoryClearPrompt {
+    id: u64,
+    request: PendingChromeAction,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct ScrollContext {
     profile: ProfileId,
@@ -763,6 +769,12 @@ enum LibrarySmokeStage {
     RemoveHistory,
     RemoveBookmark,
     Home,
+    HistoryClearRequest(bool),
+    HistoryClearConfirmation {
+        cancel: bool,
+        revision: u64,
+    },
+    HistoryCleared,
 }
 
 struct NativeShell {
@@ -809,6 +821,8 @@ struct NativeShell {
     address_cursor: Option<AddressCursor>,
     library: Option<LibrarySelection>,
     library_filter: LibraryFilter,
+    history_clear_prompt: Option<HistoryClearPrompt>,
+    history_clear_sequence: u64,
     cursor_position: Option<(f64, f64)>,
     pending_chrome_action: Option<PendingChromeAction>,
     close_window_prompt: Option<(ProfileId, WindowClosePrompt)>,
@@ -917,6 +931,8 @@ impl NativeShell {
             address_cursor: None,
             library: None,
             library_filter: LibraryFilter::default(),
+            history_clear_prompt: None,
+            history_clear_sequence: 0,
             cursor_position: None,
             pending_chrome_action: None,
             close_window_prompt: None,
@@ -1046,6 +1062,7 @@ impl NativeShell {
         self.pending_scroll = None;
         self.library_filter.reset();
         self.library = None;
+        self.history_clear_prompt = None;
         self.profile_name_editor = None;
         self.profile_catalog.clear();
         self.profile_unavailable = false;
@@ -2007,6 +2024,7 @@ impl NativeShell {
         self.profile_catalog.clear();
         self.library_filter.reset();
         self.library = None;
+        self.history_clear_prompt = None;
         self.profile_name_editor = None;
         self.pending_scroll = None;
         self.pending_profile_catalog_discovery = Some(PendingProfileCatalogDiscovery {
@@ -3733,6 +3751,7 @@ impl NativeShell {
         self.cancel_address_edit()?;
         self.library_filter.reset();
         self.library = None;
+        self.history_clear_prompt = None;
         self.profile_name_editor = None;
         self.profile_catalog.clear();
         self.profile_unavailable = false;
@@ -4325,7 +4344,7 @@ impl NativeShell {
         let bookmarks = runtime
             .active_bookmarks(profile)
             .map_err(|error| error.to_string())?;
-        Ok(LibraryChrome::new(
+        let mut library = LibraryChrome::new(
             window,
             self.library,
             (
@@ -4351,7 +4370,94 @@ impl NativeShell {
                 editor: self.profile_name_editor.as_ref(),
             },
             &self.library_filter,
-        ))
+        );
+        if let Some(prompt) = self.history_clear_prompt.filter(|prompt| {
+            let request = prompt.request;
+            self.chrome_context() == Some((request.profile, request.tab, request.generation))
+                && library.history_clear_request() == Some(request.action)
+        }) {
+            library.history_clear_confirmation = Some(prompt.id);
+        }
+        Ok(library)
+    }
+
+    fn cancel_history_clear_prompt(&mut self) {
+        if self.pending_chrome_action.is_some_and(|pending| {
+            matches!(
+                pending.action,
+                ChromeAction::RequestHistoryClear { .. }
+                    | ChromeAction::ConfirmHistoryClear(_)
+                    | ChromeAction::CancelHistoryClear(_)
+            )
+        }) {
+            self.pending_chrome_action = None;
+        }
+        if self.history_clear_prompt.take().is_some() {
+            self.redraw_chrome();
+        }
+    }
+
+    fn history_clear_action_presented(&self, action: ChromeAction) -> bool {
+        self.presented_chrome.as_ref().is_some_and(|frame| {
+            self.chrome_context() == Some((frame.profile, frame.tab, frame.generation))
+                && self.current_chrome_layout() == Some(frame.layout)
+                && frame.layout.library_filter
+                && frame
+                    .buttons
+                    .iter()
+                    .any(|button| button.enabled && button.action == action)
+        })
+    }
+
+    fn request_history_clear(&mut self, pending: PendingChromeAction) -> Result<(), String> {
+        if self.library_chrome()?.history_clear_request() != Some(pending.action)
+            || !self.history_clear_action_presented(pending.action)
+        {
+            return Ok(());
+        }
+        let id = self
+            .history_clear_sequence
+            .checked_add(1)
+            .ok_or_else(|| "history clear confirmation identity exhausted".to_string())?;
+        self.history_clear_sequence = id;
+        self.history_clear_prompt = Some(HistoryClearPrompt {
+            id,
+            request: pending,
+        });
+        self.pending_scroll = None;
+        self.redraw_chrome();
+        Ok(())
+    }
+
+    fn finish_history_clear(&mut self, id: u64, confirmed: bool) -> Result<(), String> {
+        let Some(prompt) = self.history_clear_prompt.filter(|prompt| prompt.id == id) else {
+            return Ok(());
+        };
+        let action = if confirmed {
+            ChromeAction::ConfirmHistoryClear(id)
+        } else {
+            ChromeAction::CancelHistoryClear(id)
+        };
+        let valid = self.library_chrome()?.history_clear_confirmation == Some(id)
+            && self.history_clear_action_presented(action);
+        self.cancel_history_clear_prompt();
+        if !valid || !confirmed {
+            return Ok(());
+        }
+        let ChromeAction::RequestHistoryClear { revision, .. } = prompt.request.action else {
+            return Err("history clear confirmation lost its request".into());
+        };
+        if self
+            .profile_runtime
+            .clear_browsing_history_if_current(prompt.request.profile, revision)
+            .map_err(|error| error.to_string())?
+        {
+            self.library_filter.reset();
+            self.library = Some(LibrarySelection::new(LibraryKind::History));
+            self.drive_history_save(ProfileHistorySaveUrgency::Normal)?;
+        }
+        self.redraw_chrome();
+        Ok(())
     }
 
     fn toggle_library(&mut self, kind: LibraryKind) -> Result<(), String> {
@@ -4360,6 +4466,7 @@ impl NativeShell {
             && !self.library.is_some_and(|selection| selection.kind == kind)
         {
             self.library = None;
+            self.history_clear_prompt = None;
             self.profile_name_editor = None;
             self.pending_scroll = None;
             return self.begin_profile_catalog_discovery(true);
@@ -4528,6 +4635,7 @@ impl NativeShell {
         };
         self.library_filter.reset();
         self.library = None;
+        self.history_clear_prompt = None;
         self.profile_name_editor = None;
         self.profile_catalog.clear();
         self.pending_scroll = None;
@@ -4579,6 +4687,7 @@ impl NativeShell {
         }
         self.library_filter.reset();
         self.library = None;
+        self.history_clear_prompt = None;
         self.profile_name_editor = None;
         self.pending_scroll = None;
         if in_new_tab {
@@ -4822,6 +4931,12 @@ impl NativeShell {
         {
             return Ok(());
         }
+        if !matches!(
+            action,
+            ChromeAction::ConfirmHistoryClear(_) | ChromeAction::CancelHistoryClear(_)
+        ) {
+            self.cancel_history_clear_prompt();
+        }
         if action == ChromeAction::FocusAddress {
             return self.focus_address_bar();
         }
@@ -4965,6 +5080,9 @@ impl NativeShell {
             ChromeAction::ToggleLibrary(kind) => self.toggle_library(kind),
             ChromeAction::FocusLibraryFilter(selection) => self.focus_library_filter(selection),
             ChromeAction::ClearLibraryFilter(selection) => self.clear_library_filter(selection),
+            ChromeAction::RequestHistoryClear { .. } => self.request_history_clear(pending),
+            ChromeAction::ConfirmHistoryClear(id) => self.finish_history_clear(id, true),
+            ChromeAction::CancelHistoryClear(id) => self.finish_history_clear(id, false),
             ChromeAction::SelectProfile { storage_id, .. } => {
                 self.select_catalog_profile(action, storage_id)
             }
@@ -5052,6 +5170,7 @@ impl NativeShell {
             }
             self.queue_chrome_action(event_loop, action)?;
         } else if y >= f64::from(frame.layout.header_height()) {
+            self.cancel_history_clear_prompt();
             self.blur_library_filter();
             self.cancel_address_edit()?;
         }
@@ -5407,6 +5526,73 @@ impl NativeShell {
                 {
                     return Err("home smoke did not present the committed local start page".into());
                 }
+                self.click_library_smoke_button(
+                    event_loop,
+                    ChromeAction::ToggleLibrary(LibraryKind::History),
+                )?;
+                self.library_smoke_stage = Some(LibrarySmokeStage::HistoryClearRequest(false));
+                self.start_frame()
+            }
+            LibrarySmokeStage::HistoryClearRequest(after_cancel) => {
+                let request = self
+                    .library_chrome()?
+                    .history_clear_request()
+                    .ok_or_else(|| "history smoke lost its clear request".to_string())?;
+                let ChromeAction::RequestHistoryClear { revision, .. } = request else {
+                    return Err("history smoke received an unexpected clear action".into());
+                };
+                self.click_library_smoke_button(event_loop, request)?;
+                if self.history_clear_prompt.is_none() {
+                    return Err("history smoke did not arm confirmation".into());
+                }
+                self.library_smoke_stage = Some(LibrarySmokeStage::HistoryClearConfirmation {
+                    cancel: !after_cancel,
+                    revision,
+                });
+                self.start_frame()
+            }
+            LibrarySmokeStage::HistoryClearConfirmation { cancel, revision } => {
+                let profile = self.active_profile_id()?;
+                let id = self
+                    .library_chrome()?
+                    .history_clear_confirmation
+                    .ok_or_else(|| "history smoke lost its confirmation".to_string())?;
+                let action = if cancel {
+                    ChromeAction::CancelHistoryClear(id)
+                } else {
+                    ChromeAction::ConfirmHistoryClear(id)
+                };
+                self.click_library_smoke_button(event_loop, action)?;
+                let runtime = &self.profile_runtime;
+                let empty = runtime
+                    .active_browsing_history(profile)
+                    .map_err(|error| error.to_string())?
+                    .is_empty();
+                let actual = runtime
+                    .browsing_history_mutation_revision(profile)
+                    .map_err(|error| error.to_string())?;
+                let expected_revision = if cancel { revision } else { revision + 1 };
+                if self.history_clear_prompt.is_some()
+                    || empty == cancel
+                    || actual != expected_revision
+                {
+                    return Err("history smoke did not honor the exact confirmation".into());
+                }
+                self.library_smoke_stage = Some(if cancel {
+                    LibrarySmokeStage::HistoryClearRequest(true)
+                } else {
+                    LibrarySmokeStage::HistoryCleared
+                });
+                self.start_frame()
+            }
+            LibrarySmokeStage::HistoryCleared => {
+                let library = self.library_chrome()?;
+                if library.has_entries()
+                    || library.history_clear_request().is_some()
+                    || library.history_clear_confirmation.is_some()
+                {
+                    return Err("history smoke did not present an empty history".into());
+                }
                 self.library_smoke_stage = None;
                 self.shutdown(event_loop);
                 Ok(())
@@ -5591,6 +5777,15 @@ impl NativeShell {
                 _ => return Ok(()),
             };
             return self.queue_chrome_action(event_loop, action);
+        }
+        if self.history_clear_prompt.is_some() {
+            self.cancel_history_clear_prompt();
+            if matches!(
+                &event.logical_key,
+                Key::Named(NamedKey::Escape | NamedKey::Enter)
+            ) {
+                return Ok(());
+            }
         }
         if self.pending_chrome_action.is_some() {
             return Ok(());
@@ -6949,6 +7144,7 @@ impl NativeShell {
         if self.shutdown_requested || self.close_window_prompt_current() {
             return Ok(());
         }
+        self.cancel_history_clear_prompt();
         let window = self
             .browser
             .window(self.browser_window)
@@ -7018,6 +7214,7 @@ impl NativeShell {
             return;
         }
         self.close_window_prompt = None;
+        self.history_clear_prompt = None;
         self.recently_closed_tabs.clear();
         self.profile_name_editor = None;
         if self
@@ -7272,6 +7469,7 @@ impl ApplicationHandler<WorkerEvent> for NativeShell {
             }
             WindowEvent::MouseWheel { delta, .. } => self.handle_web_wheel(delta),
             WindowEvent::Focused(false) => {
+                self.cancel_history_clear_prompt();
                 self.pending_scroll = None;
                 self.blur_library_filter();
                 self.cancel_profile_name();
@@ -7280,6 +7478,7 @@ impl ApplicationHandler<WorkerEvent> for NativeShell {
                 }
             }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                self.cancel_history_clear_prompt();
                 self.profile_name_editor = None;
                 self.library_filter.blur();
                 if !self.library_filter.text().is_empty()
