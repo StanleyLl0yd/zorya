@@ -125,7 +125,7 @@ Do not create the public version tag manually before this workflow runs. The tag
 
 ## Signing and installer status
 
-The 0.1.0 Technical Preview is an unsigned ZIP package. It is not an installer and does not contain an updater.
+The 0.1.0 and 0.2.0 Technical Preview packages are unsigned ZIP packages. They are not installers and do not contain updaters.
 
 Code signing, installer/update design and release-key handling remain later Z5 work. Never commit signing private keys or credentials to the repository.
 

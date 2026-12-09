@@ -9,9 +9,9 @@ Engineering workstream labels Z0–Z5 below preserve existing implementation his
 constraints; they are not sequential release gates for unrelated safe work. Z4 remains open.
 Product readiness is judged by actual observed browser behavior.
 
-### Next Technical Preview — active
+### 0.2.0 Technical Preview — release qualification
 
-The historical 0.1.0 prerelease remains immutable. The next preview must provide a practical
+The owner approved releasing the current browser functionality independently of the delayed Rarog #357 update on 2026-12-09. Freeze product scope for 0.2.0; retain the exact verified Rarog pin and all release gates. The historical 0.1.0 prerelease remains immutable. This preview provides a practical
 experimental Windows 10/11 browsing workflow within a declared supported scope:
 
 - Security maintenance: resolve all blocking RustSec findings, retain the locked graph, review
@@ -37,6 +37,10 @@ Next independently executable slice: native browser-owned address entry and tab/
 In parallel, resolve dependency gates and assess an exact verified Rarog integration update.
 Clipboard (#202, upstream #352), missing engine input/title/device-recovery contracts and other
 unavailable engine features block their own capabilities, not unrelated product work.
+
+### 0.3.0 Interactive Technical Preview — next
+
+After the 0.2.0 release boundary, integrate a reviewed, merged and independently verified Rarog revision. Prioritize supported same-origin link navigation, redirect exchanges, document subresources, forms and native content input, with real interaction and compatibility fixtures. Preserve engine ownership and explicit limitations. Do not promise general cross-site navigation, JavaScript compatibility or unsupported input.
 
 ### Alpha
 
