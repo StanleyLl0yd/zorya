@@ -17,7 +17,7 @@ experimental Windows 10/11 browsing workflow within a declared supported scope:
 - Security maintenance: resolve all blocking RustSec findings, retain the locked graph, review
   Windows license inventory, verify protected main and full release-candidate gates.
 - Real document navigation: explicit launch URL, visible editable address bar, visible tab strip,
-  usable new/select/close tabs, back/forward/reload/stop, loading/error state.
+  usable new/select/close tabs, back/forward/reload/stop, Home (Alt+Home), loading/error state.
 - Native address entry accepts unambiguous bare hosts through the pinned Rarog parser with HTTPS by default, without search transmission or automatic HTTP fallback; explicit startup URLs remain strict.
 - Native window-close confirmation respects the active profile's existing multi-tab preference, defaults to enabled, and preserves session state through cancellation or graceful shutdown. The Profiles panel exposes the persisted preference.
 - Reopen recently closed tabs through Ctrl+Shift+T or native chrome, with a bounded current-profile memory-only list, fresh identities, ordinary engine reload and session synchronization.

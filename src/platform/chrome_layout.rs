@@ -234,6 +234,7 @@ pub(crate) enum ChromeAction {
     Forward,
     Reload,
     Stop,
+    Home,
     FocusAddress,
     SubmitAddress,
     ToggleLibrary(LibraryKind),
@@ -835,6 +836,15 @@ pub(crate) struct ChromeFrame {
     pub(crate) failed: bool,
 }
 
+pub(crate) fn home_available(window: &BrowserWindow) -> bool {
+    window.active_tab().is_some_and(|tab| {
+        tab.navigation().is_loading()
+            || tab.navigation().last_failure().is_some()
+            || window.active_committed_location()
+                != Some(crate::engine::EngineInternalPage::Start.display_location())
+    })
+}
+
 impl ChromeFrame {
     pub(crate) fn new(
         window: &BrowserWindow,
@@ -930,6 +940,14 @@ impl ChromeFrame {
             action,
             label,
             controls.reload() != ReloadControl::Unavailable,
+            false,
+        );
+
+        add(
+            ChromeRect::new(width - 58, 34, 54, 28),
+            ChromeAction::Home,
+            "Home",
+            home_available(window),
             false,
         );
 
@@ -1185,7 +1203,7 @@ impl ChromeFrame {
             }
         }
 
-        let address_rect = ChromeRect::new(188, 34, width - 192, 28);
+        let address_rect = ChromeRect::new(188, 34, width - 250, 28);
         let cursor = cursor.filter(|cursor| cursor.tab == tab && snapshot.address_bar_editing());
         let address = display_ascii(snapshot.address_text());
         let cells = address_rect.width.saturating_sub(12) as usize / CELL_WIDTH;
@@ -1313,6 +1331,39 @@ mod tests {
         app.close_tab(id, second).unwrap();
         app.create_tab(id).unwrap();
         assert!(!prompt.matches(app.window(id).unwrap()));
+    }
+
+    #[test]
+    fn home_is_available_for_remote_pending_or_failed_navigation() {
+        let mut app = BrowserApp::bootstrap().unwrap();
+        let window = app.windows().next().unwrap().id();
+        let tab = app.window(window).unwrap().active_tab_id().unwrap();
+        let start = crate::engine::EngineInternalPage::Start.display_location();
+        let navigation = app
+            .begin_navigation(window, tab, start)
+            .unwrap()
+            .intent()
+            .id();
+        app.commit_navigation(window, tab, navigation, start).unwrap();
+        assert!(!home_available(app.window(window).unwrap()));
+
+        let remote = "https://example.test/";
+        let navigation = app
+            .begin_navigation(window, tab, remote)
+            .unwrap()
+            .intent()
+            .id();
+        assert!(home_available(app.window(window).unwrap()));
+        app.fail_navigation(window, tab, navigation, "fixture failure")
+            .unwrap();
+        assert!(home_available(app.window(window).unwrap()));
+        let navigation = app
+            .begin_navigation(window, tab, remote)
+            .unwrap()
+            .intent()
+            .id();
+        app.commit_navigation(window, tab, navigation, remote).unwrap();
+        assert!(home_available(app.window(window).unwrap()));
     }
 
     #[test]

@@ -2,7 +2,7 @@ use super::RunMode;
 use super::chrome_layout::{
     AddressCursor, AddressKey, ChromeAction, ChromeFrame, ChromeLayout, LibraryChrome,
     LibraryEntryId, LibraryFilter, LibraryKind, LibrarySelection, ProfileChrome, ProfileNameEditor,
-    ProfileNameTarget, WindowClosePrompt,
+    ProfileNameTarget, WindowClosePrompt, home_available,
 };
 use super::chrome_renderer::ChromeRenderer;
 use crate::async_lifecycle::{
@@ -758,6 +758,7 @@ enum LibrarySmokeStage {
     HistoryNavigation(EngineCommittedDocumentAuthority),
     RemoveHistory,
     RemoveBookmark,
+    Home,
 }
 
 struct NativeShell {
@@ -4915,6 +4916,20 @@ impl NativeShell {
             }
             ChromeAction::Back => self.handle_browser_command(BrowserCommand::Back),
             ChromeAction::Forward => self.handle_browser_command(BrowserCommand::Forward),
+            ChromeAction::Home => {
+                if self
+                    .browser
+                    .window(self.browser_window)
+                    .is_some_and(home_available)
+                {
+                    let start = self
+                        .browser
+                        .begin_navigation(self.browser_window, pending.tab, START_LOCATION)
+                        .map_err(|error| error.to_string())?;
+                    self.dispatch_navigation_start(pending.tab, start)?;
+                }
+                Ok(())
+            }
             ChromeAction::Reload | ChromeAction::Stop => {
                 if self.current_reload_action() == Some(action) {
                     self.handle_reload_or_stop()?;
@@ -5277,8 +5292,11 @@ impl NativeShell {
                     if self.library_chrome()?.bookmarked != Some(false) {
                         return Err("library smoke did not remove the bookmark".into());
                     }
-                    self.library_smoke_stage = None;
-                    self.shutdown(event_loop);
+                    self.click_library_smoke_button(event_loop, ChromeAction::Home)?;
+                    if !self.pending_navigation_targets.contains_key(&self.tab) {
+                        return Err("home smoke did not dispatch local navigation".into());
+                    }
+                    self.library_smoke_stage = Some(LibrarySmokeStage::Home);
                     return Ok(());
                 }
                 let selection = self
@@ -5311,6 +5329,40 @@ impl NativeShell {
                         return Err("profile panel is not a library smoke stage".into());
                     }
                 });
+                Ok(())
+            }
+            LibrarySmokeStage::Home => {
+                if self.needs_redraw {
+                    self.request_redraw();
+                    return Ok(());
+                }
+                if self.pending_navigation_targets.contains_key(&self.tab) {
+                    return Ok(());
+                }
+                let window = self
+                    .browser
+                    .window(self.browser_window)
+                    .ok_or_else(|| "home smoke lost the browser window".to_string())?;
+                if window.active_committed_location() != Some(START_LOCATION)
+                    || self.presented_document.is_some()
+                    || home_available(window)
+                    || !self.presented_chrome.as_ref().is_some_and(|frame| {
+                        !frame.loading
+                            && !frame.failed
+                            && !frame.editing
+                            && frame.address == START_LOCATION
+                            && frame.buttons.iter().any(|button| {
+                                button.action == ChromeAction::Home && !button.enabled
+                            })
+                            && frame.buttons.iter().any(|button| {
+                                button.action == ChromeAction::Back && button.enabled
+                            })
+                    })
+                {
+                    return Err("home smoke did not present the committed local start page".into());
+                }
+                self.library_smoke_stage = None;
+                self.shutdown(event_loop);
                 Ok(())
             }
             LibrarySmokeStage::BookmarkNavigation(previous)
@@ -5618,6 +5670,9 @@ impl NativeShell {
                 }
                 Key::Named(NamedKey::ArrowRight) => {
                     self.queue_chrome_action(event_loop, ChromeAction::Forward)
+                }
+                Key::Named(NamedKey::Home) => {
+                    self.queue_chrome_action(event_loop, ChromeAction::Home)
                 }
                 _ => Ok(()),
             };
