@@ -1,8 +1,8 @@
 use super::RunMode;
 use super::chrome_layout::{
     AddressCursor, AddressKey, ChromeAction, ChromeFrame, ChromeLayout, LibraryChrome,
-    LibraryEntryId, LibraryFilter, LibraryKind, LibrarySelection, ProfileChrome, LibraryNameEditor,
-    LibraryNameTarget, WindowClosePrompt, home_available,
+    LibraryEntryId, LibraryFilter, LibraryKind, LibraryNameEditor, LibraryNameTarget,
+    LibrarySelection, ProfileChrome, WindowClosePrompt, home_available,
 };
 use super::chrome_renderer::ChromeRenderer;
 use crate::async_lifecycle::{
@@ -4534,10 +4534,12 @@ impl NativeShell {
 
     fn edit_library_name(&mut self, target: LibraryNameTarget) -> Result<(), String> {
         if self.library_name_editor.is_none()
-            && self.current_chrome_layout().is_some_and(|layout| match target {
-                LibraryNameTarget::Bookmark { .. } => layout.library_filter,
-                _ => layout.profile_management,
-            })
+            && self
+                .current_chrome_layout()
+                .is_some_and(|layout| match target {
+                    LibraryNameTarget::Bookmark { .. } => layout.library_filter,
+                    _ => layout.profile_management,
+                })
             && self.library_chrome()?.allows_library_name(target)
         {
             let editor = if let LibraryNameTarget::Bookmark { id, .. } = target {
@@ -5426,10 +5428,7 @@ impl NativeShell {
                         .bookmarks_mutation_revision(profile)
                         .map_err(|error| error.to_string())?,
                 };
-                self.click_library_smoke_button(
-                    event_loop,
-                    ChromeAction::EditLibraryName(target),
-                )?;
+                self.click_library_smoke_button(event_loop, ChromeAction::EditLibraryName(target))?;
                 self.library_smoke_stage = Some(LibrarySmokeStage::BookmarkNameEdit(target));
                 self.start_frame()
             }
@@ -5447,10 +5446,7 @@ impl NativeShell {
                 self.start_frame()
             }
             LibrarySmokeStage::BookmarkNameSave(target) => {
-                self.click_library_smoke_button(
-                    event_loop,
-                    ChromeAction::SubmitLibraryName(target),
-                )?;
+                self.click_library_smoke_button(event_loop, ChromeAction::SubmitLibraryName(target))?;
                 self.library_smoke_stage = Some(LibrarySmokeStage::BookmarkNamed(target));
                 self.start_frame()
             }

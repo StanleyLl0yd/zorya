@@ -863,10 +863,7 @@ impl LibraryChrome {
 
     pub(crate) fn allows_library_name(&self, target: LibraryNameTarget) -> bool {
         if matches!(target, LibraryNameTarget::Bookmark { .. }) {
-            return self
-                .entries
-                .iter()
-                .any(|entry| entry.rename == Some(target));
+            return self.entries.iter().any(|entry| entry.rename == Some(target));
         }
         if self.profile_unavailable
             || !self
@@ -1138,10 +1135,8 @@ impl ChromeFrame {
                     _ => layout.profile_management,
                 });
                 let removal = entry.action.removal();
-                let row_width = width
-                    - 8
-                    - if rename.is_some() { 88 } else { 0 }
-                    - if removal.is_some() { 88 } else { 0 };
+                let controls = u32::from(rename.is_some()) + u32::from(removal.is_some());
+                let row_width = width - 8 - controls * 88;
                 let cells = row_width.saturating_sub(12) as usize / CELL_WIDTH;
                 let label = if let Some(title) = entry
                     .bookmark_title
@@ -1183,7 +1178,8 @@ impl ChromeFrame {
                     );
                 }
             }
-            if layout.library_filter && selection.kind != LibraryKind::Profiles
+            if layout.library_filter
+                && selection.kind != LibraryKind::Profiles
                 && library.editor.is_none()
             {
                 let y = HEADER_HEIGHT + LIBRARY_HEIGHT;
