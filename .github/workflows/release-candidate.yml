@@ -94,7 +94,7 @@ jobs:
 
       - name: Retain license inventory review evidence
         if: ${{ !cancelled() && (steps.license_preflight.outcome == 'success' || steps.license_preflight.outcome == 'failure') }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: zorya-license-inventory-${{ github.sha }}
           path: ${{ runner.temp }}/zorya-license-inventory.tsv
@@ -479,7 +479,7 @@ jobs:
           }
 
       - name: Upload release candidate
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: zorya-${{ env.ZORYA_RELEASE_VERSION }}-windows-x86_64
           path: |
