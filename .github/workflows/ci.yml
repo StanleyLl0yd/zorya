@@ -40,7 +40,22 @@ jobs:
       - name: Build developer executable
         run: cargo build --locked --bin zorya
       - name: Smoke test developer executable
-        run: .\\target\\debug\\zorya.exe --version
+        shell: pwsh
+        run: |
+          $actual = (& ".\target\debug\zorya.exe" --version | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $actual -notmatch '^Zorya [0-9]+\.[0-9]+\.[0-9]+$') {
+            throw "developer executable version check failed: $actual"
+          }
+          $stderrPath = Join-Path $env:RUNNER_TEMP "zorya-invalid-argument.stderr"
+          $stdoutPath = Join-Path $env:RUNNER_TEMP "zorya-invalid-argument.stdout"
+          $process = Start-Process -FilePath ".\target\debug\zorya.exe" -ArgumentList "--invalid-test-argument" -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -PassThru
+          if (-not $process.WaitForExit(60000)) {
+            $process.Kill()
+            throw "invalid argument smoke timed out"
+          }
+          if ($process.ExitCode -ne 1 -or (Get-Content -LiteralPath $stderrPath -Raw) -notmatch 'unsupported command-line arguments') {
+            throw "GUI executable did not preserve command-line error diagnostics"
+          }
       - name: Smoke test native shell
         shell: pwsh
         run: |

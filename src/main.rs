@@ -1,3 +1,5 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -56,14 +58,14 @@ fn main() -> ExitCode {
         }
         (Some(argument), Some(location)) if argument == "--open" && arguments.next().is_none() => {
             match location.into_string() {
-                Ok(location) => finish(zorya::run_open(&location)),
+                Ok(location) => finish_interactive(zorya::run_open(&location)),
                 Err(_) => {
                     eprintln!("zorya: the startup URL must be valid Unicode");
                     ExitCode::FAILURE
                 }
             }
         }
-        (None, None) => finish(zorya::run()),
+        (None, None) => finish_interactive(zorya::run()),
         _ => {
             eprintln!("zorya: unsupported command-line arguments; use --open <http(s) URL>");
             ExitCode::FAILURE
@@ -78,5 +80,55 @@ fn finish(result: Result<(), Box<dyn std::error::Error>>) -> ExitCode {
             eprintln!("zorya: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+fn finish_interactive(result: Result<(), Box<dyn std::error::Error>>) -> ExitCode {
+    #[cfg(target_os = "windows")]
+    if result.is_err() {
+        let marker = std::env::temp_dir().join("Zorya-launch-failure.txt");
+        if let Err(error) = write_launch_failure_marker(&marker) {
+            if error.kind() != std::io::ErrorKind::AlreadyExists {
+                eprintln!("zorya: could not record launch failure: {}", error.kind());
+            }
+        }
+    }
+    finish(result)
+}
+
+#[cfg(target_os = "windows")]
+fn write_launch_failure_marker(path: &std::path::Path) -> std::io::Result<()> {
+    use std::io::Write;
+
+    // Do not overwrite an existing file or retain browsing locations or raw errors.
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?
+        .write_all(
+            b"Zorya interactive launch failed. For details, run .\\zorya.exe 2>&1 | Out-String in PowerShell.\r\n",
+        )
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod tests {
+    use super::write_launch_failure_marker;
+
+    #[test]
+    fn launch_failure_marker_does_not_overwrite_existing_file() {
+        let name = format!("zorya-launch-marker-test-{}", std::process::id());
+        let directory = std::env::temp_dir().join(name);
+        std::fs::create_dir(&directory).unwrap();
+        let marker = directory.join("failure.txt");
+
+        write_launch_failure_marker(&marker).unwrap();
+        let first = std::fs::read(&marker).unwrap();
+        assert!(first.starts_with(b"Zorya interactive launch failed."));
+        assert_eq!(
+            write_launch_failure_marker(&marker).unwrap_err().kind(),
+            std::io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(std::fs::read(&marker).unwrap(), first);
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }

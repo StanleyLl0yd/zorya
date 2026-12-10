@@ -484,6 +484,38 @@ if (-not (Test-Path -LiteralPath $executable -PathType Leaf)) {
     throw "release executable does not exist: $executable"
 }
 
+# Reject a console-subsystem executable before publishing the GUI package.
+$reader = [System.IO.BinaryReader]::new([System.IO.File]::OpenRead((Resolve-Path -LiteralPath $executable).Path))
+try {
+    if ($reader.BaseStream.Length -lt 64 -or $reader.ReadUInt16() -ne 0x5a4d) {
+        throw "release executable is not a valid PE image"
+    }
+    $reader.BaseStream.Position = 60
+    $peOffset = [long]$reader.ReadUInt32()
+    if ($peOffset -lt 64 -or $peOffset -gt ($reader.BaseStream.Length - 94)) {
+        throw "release executable has an invalid PE header offset"
+    }
+    $reader.BaseStream.Position = $peOffset
+    if ($reader.ReadUInt32() -ne 0x00004550 -or $reader.ReadUInt16() -ne 0x8664) {
+        throw "release executable is not an x86-64 PE image"
+    }
+    $reader.BaseStream.Position = $peOffset + 20
+    if ($reader.ReadUInt16() -lt 70) {
+        throw "release executable has a truncated optional header"
+    }
+    $reader.BaseStream.Position = $peOffset + 24
+    if ($reader.ReadUInt16() -ne 0x020b) {
+        throw "release executable is not PE32+"
+    }
+    $reader.BaseStream.Position = $peOffset + 92
+    if ($reader.ReadUInt16() -ne 2) {
+        throw "release executable does not use the Windows GUI subsystem"
+    }
+} finally {
+    $reader.Dispose()
+}
+Write-Output "release-executable-subsystem=windows-gui"
+
 $versionOutput = (& $executable --version | Out-String).Trim()
 Assert-Success "release executable version check"
 $expectedVersionOutput = "Zorya $Version"

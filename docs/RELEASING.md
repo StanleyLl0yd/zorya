@@ -20,7 +20,7 @@ The executable must report exactly:
 
     Zorya <Cargo version>
 
-through `zorya.exe --version`.
+through `.\zorya.exe --version | Out-String` in PowerShell. Piping captures output from the GUI-subsystem executable without allocating a console for normal Explorer launch.
 
 A release process must fail rather than publish when the package version, executable version or intended release tag disagree.
 
@@ -43,7 +43,7 @@ The candidate workflow must:
 3. fetch the locked Windows x86-64 dependency graph;
 4. run the same packager logic in license-preflight mode and reject missing license evidence before the expensive build;
 5. build `zorya.exe` with the Cargo release profile;
-6. verify the executable version;
+6. verify the executable version and Windows x86-64 PE GUI subsystem;
 7. run the real native-window/Rarog/DX12 `--native-smoke`;
 8. package the executable, Zorya license, Technical Preview notes, build provenance and third-party license material;
 9. create and verify the SHA-256 digest;

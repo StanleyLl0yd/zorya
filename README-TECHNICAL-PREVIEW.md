@@ -22,6 +22,8 @@ This package is an experimental Windows build of Zorya, a desktop browser powere
 
 ## Known limitations
 
+- The physical Windows 11 acceptance found that the current Rarog pin paints text as horizontal placeholder lines, including on the local Start page. A successful navigation and frame presentation do not mean readable text. Real glyph painting is an engine-owned release blocker tracked in #235.
+
 - Browser-owned address entry, tab strip and navigation controls are available. Full editing, accessibility, clipboard, IME and mouse drag-and-drop tab reorder remain unavailable.
 - Vertical wheel scrolling of committed HTTP(S) documents is available through Rarog's root-scroll API. Nested scrolling, horizontal scrolling and Web-content keyboard, pointer and IME events remain unavailable.
 - Page-title observation is not wired yet. New committed-page bookmarks start with an empty title; users can rename them.
@@ -36,9 +38,7 @@ These limitations are intentional. Zorya does not reproduce missing Web-engine b
 
 Windows 10/11 x86-64 is the first release target.
 
-Extract the ZIP and run:
-
-    zorya.exe
+Extract the ZIP and double-click `zorya.exe` in Explorer. The Windows GUI executable does not allocate a console at normal launch. From PowerShell, use a pipeline to capture command output and wait for completion. If interactive startup or later fatal failure exits the application, detailed diagnostics remain available through `.\zorya.exe 2>&1 | Out-String`. A best-effort, fixed, non-overwriting `%TEMP%\Zorya-launch-failure.txt` marker records only a generic failure; it is not a log of URLs or raw errors. An existing marker is retained, so it may describe an earlier launch.
 
 A fresh profile starts from the committed `about:blank` browser state. A profile with a persisted session can restore its committed window/tab order, locations and active selection using fresh process-local browser identities.
 
@@ -62,7 +62,7 @@ The browser includes a Profiles picker and a Theme control. Profiles opens a bou
 
 To verify the packaged version without opening a window:
 
-    zorya.exe --version
+    .\zorya.exe --version | Out-String
 
 Expected output for the current package version:
 
