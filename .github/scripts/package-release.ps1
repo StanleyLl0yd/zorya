@@ -78,6 +78,21 @@ function Get-LicenseEvidence {
             ForEach-Object {
                 Add-LicenseCandidate -Candidates $candidates -Path $_.FullName
             }
+
+        if ([string]$Package.name -eq "rarog-paint") {
+            $fontDirectory = Join-Path $packageDirectory "assets"
+            $fontLicense = Join-Path $fontDirectory "LICENSE-DejaVu.txt"
+            $monoFont = Join-Path $fontDirectory "DejaVuSansMono.ttf"
+            $sansFont = Join-Path $fontDirectory "DejaVuSans.ttf"
+            if ((Test-Path -LiteralPath $monoFont) -or (Test-Path -LiteralPath $sansFont) -or (Test-Path -LiteralPath $fontLicense)) {
+                foreach ($requiredPath in @($monoFont, $sansFont, $fontLicense)) {
+                    if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) {
+                        throw "bundled Rarog DejaVu font evidence is incomplete: $requiredPath"
+                    }
+                }
+                Add-LicenseCandidate -Candidates $candidates -Path $fontLicense
+            }
+        }
     }
 
     if ($candidates.Count -eq 0) {

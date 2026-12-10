@@ -22,7 +22,7 @@ This package is an experimental Windows build of Zorya, a desktop browser powere
 
 ## Known limitations
 
-- The physical Windows 11 acceptance found that the current Rarog pin paints text as horizontal placeholder lines, including on the local Start page. A successful navigation and frame presentation do not mean readable text. Real glyph painting is an engine-owned release blocker tracked in #235.
+- The Rarog #361 integration replaces the horizontal text placeholders observed during earlier Windows acceptance (#235) with antialiased glyph painting using bundled DejaVu Sans Mono and DejaVu Sans and per-grapheme fallback. The supported preview targets readable Latin and Cyrillic; layout still uses fixed cell metrics rather than CSS font-family matching or proportional advances. Successful navigation and frame presentation alone do not certify visual readability; physical Windows acceptance of this candidate remains required.
 
 - Browser-owned address entry, tab strip and navigation controls are available. Full editing, accessibility, clipboard, IME and mouse drag-and-drop tab reorder remain unavailable.
 - Vertical wheel scrolling of committed HTTP(S) documents is available through Rarog's root-scroll API. Nested scrolling, horizontal scrolling and Web-content keyboard, pointer and IME events remain unavailable.
