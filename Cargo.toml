@@ -10,12 +10,12 @@ rust-version = "1.85"
 publish = false
 
 [dependencies]
-rarog-compositor = { git = "https://github.com/StanleyLl0yd/rarog", rev = "55da9d3478cb260614e8788573d4fb4e60b9f592" }
-rarog-engine = { git = "https://github.com/StanleyLl0yd/rarog", rev = "55da9d3478cb260614e8788573d4fb4e60b9f592" }
-rarog-fetch = { git = "https://github.com/StanleyLl0yd/rarog", rev = "55da9d3478cb260614e8788573d4fb4e60b9f592" }
-rarog-host = { git = "https://github.com/StanleyLl0yd/rarog", rev = "55da9d3478cb260614e8788573d4fb4e60b9f592" }
-rarog-types = { git = "https://github.com/StanleyLl0yd/rarog", rev = "55da9d3478cb260614e8788573d4fb4e60b9f592" }
-rarog-url = { git = "https://github.com/StanleyLl0yd/rarog", rev = "55da9d3478cb260614e8788573d4fb4e60b9f592" }
+rarog-compositor = { git = "https://github.com/StanleyLl0yd/rarog", rev = "9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d" }
+rarog-engine = { git = "https://github.com/StanleyLl0yd/rarog", rev = "9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d" }
+rarog-fetch = { git = "https://github.com/StanleyLl0yd/rarog", rev = "9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d" }
+rarog-host = { git = "https://github.com/StanleyLl0yd/rarog", rev = "9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d" }
+rarog-types = { git = "https://github.com/StanleyLl0yd/rarog", rev = "9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d" }
+rarog-url = { git = "https://github.com/StanleyLl0yd/rarog", rev = "9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d" }
 reqwest = { version = "=0.13.4", default-features = false, features = ["rustls"] }
 tokio = { version = "=1.54.1", default-features = false, features = ["net", "rt", "sync", "time"] }
 
@@ -24,8 +24,8 @@ font-kit = { version = "=0.14.3", default-features = false, features = ["source"
 pathfinder_geometry = { version = "=0.5.1", default-features = false }
 png = { version = "0.17", default-features = false }
 pollster = { version = "=0.4.0", default-features = false }
-rarog-compositor-wgpu = { git = "https://github.com/StanleyLl0yd/rarog", rev = "55da9d3478cb260614e8788573d4fb4e60b9f592" }
-rarog-platform-windows = { git = "https://github.com/StanleyLl0yd/rarog", rev = "55da9d3478cb260614e8788573d4fb4e60b9f592" }
+rarog-compositor-wgpu = { git = "https://github.com/StanleyLl0yd/rarog", rev = "9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d" }
+rarog-platform-windows = { git = "https://github.com/StanleyLl0yd/rarog", rev = "9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d" }
 wgpu = { version = "=26.0.1", default-features = false, features = ["std", "wgsl", "dx12"] }
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06"] }
 

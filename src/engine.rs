@@ -1649,6 +1649,32 @@ mod tests {
     }
 
     #[test]
+    fn local_document_text_changes_the_rarog_frame_pixels() {
+        let tab = initial_tab();
+        let mut host = EngineHost::new().expect("engine host");
+        host.create_view(tab).expect("view");
+
+        let mut render_text = |text: &str| {
+            let html = format!("<p>{text}</p>");
+            host.load_local_html(tab, &html).expect("local document");
+            let request = host.begin_frame(tab).unwrap().expect("scheduled frame");
+            let pixels = {
+                let frame = host.render_frame(request, Viewport::new(240, 96)).unwrap();
+                frame.inner.framebuffer.to_rgba8()
+            };
+            host.complete_frame(request).unwrap();
+            pixels
+        };
+
+        for (first, second) in [("ABCD", "WXYZ"), ("Привет", "Рарог!")] {
+            assert!(
+                render_text(first) != render_text(second),
+                "equal-length document text must produce distinct glyph pixels"
+            );
+        }
+    }
+
+    #[test]
     fn stale_request_cannot_target_recreated_view_for_same_tab() {
         let tab = initial_tab();
         let mut host = EngineHost::new().expect("engine host");

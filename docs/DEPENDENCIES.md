@@ -8,11 +8,11 @@ https://github.com/StanleyLl0yd/rarog
 
 The dependency is pinned to exact commit:
 
-`55da9d3478cb260614e8788573d4fb4e60b9f592`
+`9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d`
 
 `rarog-compositor`, `rarog-engine`, `rarog-fetch`, `rarog-host`, `rarog-types`, and `rarog-url` are portable integration dependencies. On Windows, Zorya additionally uses `rarog-compositor-wgpu` and `rarog-platform-windows` for the public GPU/presentation boundary. Every Rarog crate uses the same exact revision.
 
-Windows browser chrome directly uses the already resolved `wgpu 26.0.1`, `font-kit 0.14.3` and `pathfinder_geometry 0.5.1` packages. It shares the existing DX12 device and uses installed system fonts through safe APIs; no second GPU stack, new package versions or bundled font files are introduced. The root lockfile edges must pass Cargo locked validation and the unchanged Windows license-inventory baseline.
+Windows browser chrome directly uses the already resolved `wgpu 26.0.1`, `font-kit 0.14.3` and `pathfinder_geometry 0.5.1` packages. It shares the existing DX12 device and uses installed system fonts through safe APIs; no second GPU stack or separate browser-chrome font bundle is introduced. Rarog #361 now embeds DejaVu Sans Mono and DejaVu Sans for document glyph painting; the packager retains the exact nested LICENSE-DejaVu.txt from the resolved rarog-paint crate in the canonical license inventory and fails on incomplete bundled font evidence. The root lockfile edges must pass Cargo locked validation and the unchanged Windows license-inventory baseline.
 
 The native Windows shell also uses exact `winit = 0.30.13` and `pollster = 0.4.0`, matching the supported Rarog host boundary used by Zorya. `winit` is restricted to the Windows platform adapter and does not become browser-model identity. Safe winit window-handle access is thread-affine on Windows, so Rarog native-surface creation/replacement is performed on the event-loop thread while GPU-device initialization stays on the worker. `pollster` is used only on the render worker, never to block the UI event loop.
 
@@ -28,6 +28,10 @@ candidate resolution run 47327636363 (artifact 15838350532).
 This is an integration candidate, not an assertion of newly supported Web APIs. Newly resolved
 Rarog storage, accessibility, IPC, worker and media dependencies must pass the full browser
 verification and reviewed Windows license inventory before merge. Clipboard remains deny-only.
+
+### December 2026 readable document text integration
+
+Rarog #361 merged at `9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d`, replacing text placeholders with antialiased glyph outlines via the existing View/frame boundary. The engine includes DejaVu fonts and uses its OpenType shaper with skrifa and zeno. CSS family matching and proportional advances remain outside this bounded preview. Regenerate the lock from Cargo, review every resolved change and the Windows license inventory, and require upstream and downstream exact-main verification. Physical Windows acceptance remains separate; a distinct-pixel regression is not proof of readable native presentation.
 
 ### Upgrade procedure
 
