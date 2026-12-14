@@ -7,8 +7,8 @@ use crate::privileged_request::{
 use rarog_compositor::FrameCause;
 use rarog_engine::{
     BaseUrl, Engine, EngineError, FrameStatus, HostPolicy, NavigationCompletion,
-    NavigationId as RarogNavigationId, NavigationRequest, NavigationStartOutcome, ResourceRequest,
-    View, ViewId, ViewOptions,
+    NavigationId as RarogNavigationId, NavigationRequest, NavigationStart as RarogNavigationStart,
+    NavigationStartOutcome, ResourceRequest, View, ViewId, ViewOptions,
 };
 use rarog_fetch::{
     CredentialsMode, FetchError, FetchLimits, FetchMethod, FetchRequest, HeaderList,
@@ -165,6 +165,25 @@ impl EngineNavigationRequest {
 
     pub const fn navigation_id(self) -> u64 {
         self.navigation_id
+    }
+}
+
+#[cfg(any(target_os = "windows", test))]
+#[derive(Debug)]
+pub(crate) struct PreparedLinkNavigation {
+    authority: EngineCommittedDocumentAuthority,
+    navigation: RarogNavigationId,
+    location: String,
+}
+
+#[cfg(any(target_os = "windows", test))]
+impl PreparedLinkNavigation {
+    pub(crate) fn location(&self) -> &str {
+        &self.location
+    }
+
+    pub(crate) fn authority(&self) -> EngineCommittedDocumentAuthority {
+        self.authority
     }
 }
 
@@ -704,6 +723,7 @@ struct HostedView {
     committed_context: Option<NavigationContextId>,
     committed_internal_page: Option<CommittedInternalPage>,
     pending_navigation: Option<PendingHostedNavigation>,
+    prepared_link: Option<RarogNavigationStart>,
 }
 
 struct ZoryaHostPolicy;
@@ -763,6 +783,7 @@ impl EngineHost {
                 committed_context: None,
                 committed_internal_page: None,
                 pending_navigation: None,
+                prepared_link: None,
             },
         );
         Ok(())
@@ -1066,6 +1087,7 @@ impl EngineHost {
         let (pending, committed) = {
             let hosted = self.view_mut(tab)?;
             hosted.view.load_html(source, BaseUrl::about_blank())?;
+            hosted.prepared_link = None;
             hosted.committed_internal_page = None;
             (
                 hosted.pending_navigation.take(),
@@ -1088,6 +1110,7 @@ impl EngineHost {
             hosted
                 .view
                 .load_html(page.source(), BaseUrl::about_blank())?;
+            hosted.prepared_link = None;
             hosted.committed_internal_page = None;
             (
                 hosted.generation,
@@ -1118,6 +1141,11 @@ impl EngineHost {
         let location = location.into();
         let (generation, outcome) = {
             let hosted = self.view_mut(tab)?;
+            if let Some(prepared) = hosted.prepared_link.take() {
+                let _ = hosted
+                    .view
+                    .cancel_navigation(prepared.transport().navigation());
+            }
             (
                 hosted.generation,
                 hosted
@@ -1130,6 +1158,118 @@ impl EngineHost {
         let NavigationStartOutcome::Started(start) = outcome else {
             return Ok(None);
         };
+        self.start_hosted_navigation(tab, generation, *start)
+            .map(Some)
+    }
+
+    #[cfg(any(target_os = "windows", test))]
+    pub(crate) fn prepare_painted_link_navigation(
+        &mut self,
+        expected: EngineCommittedDocumentAuthority,
+        point: rarog_types::Point,
+    ) -> Result<Option<PreparedLinkNavigation>, EngineHostError> {
+        let tab = expected.tab();
+        if !point.x.is_finite()
+            || !point.y.is_finite()
+            || point.x < 0.0
+            || point.y < 0.0
+            || !self.has_view(tab)
+            || self.committed_document_authority(tab)? != Some(expected)
+        {
+            return Ok(None);
+        }
+        let hosted = self.view_mut(tab)?;
+        if hosted.pending_navigation.is_some()
+            || hosted.prepared_link.is_some()
+            || hosted.view.pending_navigation().is_some()
+        {
+            return Ok(None);
+        }
+        let outcome = hosted
+            .view
+            .begin_painted_link_navigation(point)
+            .map_err(|error| EngineHostError::Navigation(error.to_string()))?;
+        let Some(NavigationStartOutcome::Started(start)) = outcome else {
+            return Ok(None);
+        };
+        let navigation = start.transport().navigation();
+        if start.superseded().is_some() {
+            let _ = hosted.view.cancel_navigation(navigation);
+            return Err(EngineHostError::InconsistentNavigationState { tab });
+        }
+        let location = start.transport().request().url().as_str().to_owned();
+        hosted.prepared_link = Some(*start);
+        Ok(Some(PreparedLinkNavigation {
+            authority: expected,
+            navigation,
+            location,
+        }))
+    }
+
+    #[cfg(any(target_os = "windows", test))]
+    fn take_prepared_link(
+        &mut self,
+        prepared: &PreparedLinkNavigation,
+    ) -> Result<Option<RarogNavigationStart>, EngineHostError> {
+        let tab = prepared.authority.tab();
+        if !self.has_view(tab)
+            || self.committed_document_authority(tab)? != Some(prepared.authority)
+        {
+            return Ok(None);
+        }
+        let hosted = self.view_mut(tab)?;
+        if hosted.pending_navigation.is_some()
+            || !hosted.prepared_link.as_ref().is_some_and(|start| {
+                start.transport().navigation() == prepared.navigation
+                    && start.transport().request().url().as_str() == prepared.location.as_str()
+            })
+        {
+            return Ok(None);
+        }
+        if hosted.view.pending_navigation() != Some(prepared.navigation) {
+            hosted.prepared_link = None;
+            return Err(EngineHostError::InconsistentNavigationState { tab });
+        }
+        Ok(hosted.prepared_link.take())
+    }
+
+    #[cfg(any(target_os = "windows", test))]
+    pub(crate) fn accept_prepared_link_navigation(
+        &mut self,
+        prepared: PreparedLinkNavigation,
+    ) -> Result<Option<EngineNavigationRequest>, EngineHostError> {
+        let Some(start) = self.take_prepared_link(&prepared)? else {
+            return Ok(None);
+        };
+        self.start_hosted_navigation(
+            prepared.authority.tab(),
+            prepared.authority.view_generation(),
+            start,
+        )
+        .map(Some)
+    }
+
+    #[cfg(any(target_os = "windows", test))]
+    pub(crate) fn discard_prepared_link_navigation(
+        &mut self,
+        prepared: PreparedLinkNavigation,
+    ) -> Result<bool, EngineHostError> {
+        if self.take_prepared_link(&prepared)?.is_none() {
+            return Ok(false);
+        }
+        let _ = self
+            .view_mut(prepared.authority.tab())?
+            .view
+            .cancel_navigation(prepared.navigation);
+        Ok(true)
+    }
+
+    fn start_hosted_navigation(
+        &mut self,
+        tab: TabId,
+        generation: u64,
+        start: RarogNavigationStart,
+    ) -> Result<EngineNavigationRequest, EngineHostError> {
         let (transport, superseded) = start.into_parts();
         let (navigation, network_request) = transport.into_parts();
 
@@ -1206,12 +1346,12 @@ impl EngineHost {
             operation,
         });
 
-        Ok(Some(EngineNavigationRequest {
+        Ok(EngineNavigationRequest {
             host_instance: self.instance,
             tab,
             view_generation: generation,
             navigation_id: navigation.get(),
-        }))
+        })
     }
 
     pub fn poll_navigation(
@@ -1344,7 +1484,10 @@ impl EngineHost {
             return Ok(false);
         }
         let hosted = self.view_mut(tab)?;
-        if hosted.pending_navigation.is_some() || hosted.view.root_scroll_node().is_none() {
+        if hosted.pending_navigation.is_some()
+            || hosted.prepared_link.is_some()
+            || hosted.view.root_scroll_node().is_none()
+        {
             return Ok(false);
         }
         let delta = hosted
@@ -1891,6 +2034,14 @@ mod tests {
                     "text/html; charset=utf-8",
                     b"<div style=\"height:40px;background:#ff0000\"></div><div style=\"height:100px;background:#0000ff\"></div>".to_vec(),
                 ),
+                Some("external-link") => (
+                    "text/html; charset=utf-8",
+                    b"<body style=\"margin:0\"><a href=\"https://other.example/target\" style=\"display:block;background:#ff0000;width:100px;height:40px\">Next</a></body>".to_vec(),
+                ),
+                Some("links") => (
+                    "text/html; charset=utf-8",
+                    b"<body style=\"margin:0\"><a href=\"/target\" style=\"display:block;background:#ff0000;width:100px;height:40px\">Next</a></body>".to_vec(),
+                ),
                 Some("utf8-bom") => (
                     "text/html",
                     "\u{feff}<p>Привет</p>".as_bytes().to_vec(),
@@ -1999,6 +2150,121 @@ mod tests {
             host.complete_frame(request).unwrap();
             assert_eq!(pixels, expected_pixels);
         }
+    }
+
+    #[test]
+    fn painted_link_is_staged_without_network_until_browser_acceptance() {
+        let tab = initial_tab();
+        let (mut host, stats) = engine_host_with_fixture(None);
+        host.create_view(tab).unwrap();
+        let first = host
+            .begin_navigation(tab, "https://same.example/links")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            host.poll_navigation(first).unwrap(),
+            EngineNavigationPoll::Committed { .. }
+        ));
+        let authority = host.committed_document_authority(tab).unwrap().unwrap();
+        let point = rarog_types::Point { x: 10.0, y: 10.0 };
+        assert!(
+            host.prepare_painted_link_navigation(authority, point)
+                .unwrap()
+                .is_none()
+        );
+        let frame = host.begin_frame(tab).unwrap().unwrap();
+        host.render_frame(frame, Viewport::new(240, 96)).unwrap();
+        host.complete_frame(frame).unwrap();
+
+        let prepared = host
+            .prepare_painted_link_navigation(authority, point)
+            .unwrap()
+            .expect("painted link");
+        assert_eq!(prepared.location(), "https://same.example/target");
+        assert_eq!(prepared.authority(), authority);
+        assert_eq!(stats.lock().unwrap().starts, 1);
+        assert_eq!(host.host.active_navigation_contexts(), 1);
+        assert!(
+            host.prepare_painted_link_navigation(authority, point)
+                .unwrap()
+                .is_none()
+        );
+        assert!(host.discard_prepared_link_navigation(prepared).unwrap());
+        assert_eq!(stats.lock().unwrap().starts, 1);
+
+        let prepared = host
+            .prepare_painted_link_navigation(authority, point)
+            .unwrap()
+            .expect("painted link");
+        let request = host
+            .accept_prepared_link_navigation(prepared)
+            .unwrap()
+            .unwrap();
+        assert_eq!(stats.lock().unwrap().starts, 2);
+        assert!(matches!(
+            host.poll_navigation(request).unwrap(),
+            EngineNavigationPoll::Committed { location, .. }
+                if location == "https://same.example/target"
+        ));
+        assert_eq!(host.host.active_navigation_contexts(), 1);
+        assert!(
+            host.prepare_painted_link_navigation(authority, point)
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn prepared_link_rejects_cross_origin_and_replacement() {
+        let tab = initial_tab();
+        let (mut host, stats) = engine_host_with_fixture(None);
+        host.create_view(tab).unwrap();
+        let point = rarog_types::Point { x: 10.0, y: 10.0 };
+
+        let external = host
+            .begin_navigation(tab, "https://same.example/external-link")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            host.poll_navigation(external).unwrap(),
+            EngineNavigationPoll::Committed { .. }
+        ));
+        let frame = host.begin_frame(tab).unwrap().unwrap();
+        host.render_frame(frame, Viewport::new(240, 96)).unwrap();
+        host.complete_frame(frame).unwrap();
+        let authority = host.committed_document_authority(tab).unwrap().unwrap();
+        assert!(
+            host.prepare_painted_link_navigation(authority, point)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(stats.lock().unwrap().starts, 1);
+
+        let first = host
+            .begin_navigation(tab, "https://same.example/links")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            host.poll_navigation(first).unwrap(),
+            EngineNavigationPoll::Committed { .. }
+        ));
+        let frame = host.begin_frame(tab).unwrap().unwrap();
+        host.render_frame(frame, Viewport::new(240, 96)).unwrap();
+        host.complete_frame(frame).unwrap();
+        let authority = host.committed_document_authority(tab).unwrap().unwrap();
+        let prepared = host
+            .prepare_painted_link_navigation(authority, point)
+            .unwrap()
+            .expect("painted link");
+        host.load_internal_page(tab, EngineInternalPage::Start)
+            .unwrap();
+        assert!(
+            host.accept_prepared_link_navigation(prepared)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(stats.lock().unwrap().starts, 2);
+        assert_eq!(host.host.active_navigation_contexts(), 0);
     }
 
     #[test]
