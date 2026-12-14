@@ -2480,6 +2480,60 @@ mod tests {
     }
 
     #[test]
+    fn superseding_redirect_followup_retires_only_the_old_pending_context() {
+        let tab = initial_tab();
+        let (mut host, stats) = engine_host_with_fixture(None);
+        host.create_view(tab).unwrap();
+        let original = host
+            .begin_navigation(tab, "https://same.example/original")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            host.poll_navigation(original).unwrap(),
+            EngineNavigationPoll::Committed { .. }
+        ));
+        let committed = host.committed_document_authority(tab).unwrap().unwrap();
+        let redirect = host
+            .begin_navigation(tab, "https://same.example/redirect-first")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            host.poll_navigation(redirect).unwrap(),
+            EngineNavigationPoll::Pending
+        );
+        let old = host.pending_navigation_for(redirect).unwrap().unwrap();
+        assert!(!old.exchange.is_initial());
+        let replacement = host
+            .begin_navigation(tab, "https://same.example/replacement")
+            .unwrap()
+            .unwrap();
+        assert!(replacement.navigation_id() > redirect.navigation_id());
+        assert_eq!(stats.lock().unwrap().cancels, 1);
+        assert!(host.host.navigation_context(old.context).is_err());
+        assert_eq!(
+            host.poll_navigation(redirect).unwrap(),
+            EngineNavigationPoll::Stale
+        );
+        assert!(!host.cancel_navigation(redirect).unwrap());
+        assert_eq!(
+            host.committed_document_authority(tab).unwrap(),
+            Some(committed)
+        );
+        assert_eq!(host.host.active_navigation_contexts(), 2);
+        assert!(matches!(
+            host.poll_navigation(replacement).unwrap(),
+            EngineNavigationPoll::Committed { location, status: 200, .. }
+                if location == "https://same.example/replacement"
+        ));
+        assert_eq!(stats.lock().unwrap().starts, 4);
+        assert_eq!(host.host.active_navigation_contexts(), 1);
+        assert_ne!(
+            host.committed_document_authority(tab).unwrap(),
+            Some(committed)
+        );
+    }
+
+    #[test]
     fn root_scroll_is_bound_to_the_exact_committed_document() {
         let tab = initial_tab();
         let (mut host, _) = engine_host_with_fixture(None);
