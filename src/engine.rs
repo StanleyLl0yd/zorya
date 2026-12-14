@@ -169,6 +169,7 @@ impl EngineNavigationRequest {
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
 #[derive(Debug)]
 pub(crate) struct PreparedLinkNavigation {
     authority: EngineCommittedDocumentAuthority,
@@ -176,6 +177,7 @@ pub(crate) struct PreparedLinkNavigation {
     location: String,
 }
 
+#[cfg(any(target_os = "windows", test))]
 impl PreparedLinkNavigation {
     pub(crate) fn location(&self) -> &str {
         &self.location
@@ -1137,7 +1139,7 @@ impl EngineHost {
         let (generation, outcome) = {
             let hosted = self.view_mut(tab)?;
             if let Some(prepared) = hosted.prepared_link.take() {
-                hosted.view.cancel_navigation(prepared.transport().navigation());
+                let _ = hosted.view.cancel_navigation(prepared.transport().navigation());
             }
             (
                 hosted.generation,
@@ -1154,6 +1156,7 @@ impl EngineHost {
         self.start_hosted_navigation(tab, generation, *start).map(Some)
     }
 
+    #[cfg(any(target_os = "windows", test))]
     pub(crate) fn prepare_painted_link_navigation(
         &mut self,
         expected: EngineCommittedDocumentAuthority,
@@ -1185,7 +1188,7 @@ impl EngineHost {
         };
         let navigation = start.transport().navigation();
         if start.superseded().is_some() {
-            hosted.view.cancel_navigation(navigation);
+            let _ = hosted.view.cancel_navigation(navigation);
             return Err(EngineHostError::InconsistentNavigationState { tab });
         }
         let location = start.transport().request().url().as_str().to_owned();
@@ -1197,6 +1200,7 @@ impl EngineHost {
         }))
     }
 
+    #[cfg(any(target_os = "windows", test))]
     fn take_prepared_link(
         &mut self,
         prepared: &PreparedLinkNavigation,
@@ -1211,7 +1215,7 @@ impl EngineHost {
         if hosted.pending_navigation.is_some()
             || !hosted.prepared_link.as_ref().is_some_and(|start| {
                 start.transport().navigation() == prepared.navigation
-                    && start.transport().request().url().as_str() == prepared.location
+                    && start.transport().request().url().as_str() == prepared.location.as_str()
             })
         {
             return Ok(None);
@@ -1223,6 +1227,7 @@ impl EngineHost {
         Ok(hosted.prepared_link.take())
     }
 
+    #[cfg(any(target_os = "windows", test))]
     pub(crate) fn accept_prepared_link_navigation(
         &mut self,
         prepared: PreparedLinkNavigation,
@@ -1238,6 +1243,7 @@ impl EngineHost {
         .map(Some)
     }
 
+    #[cfg(any(target_os = "windows", test))]
     pub(crate) fn discard_prepared_link_navigation(
         &mut self,
         prepared: PreparedLinkNavigation,
@@ -1245,7 +1251,8 @@ impl EngineHost {
         if self.take_prepared_link(&prepared)?.is_none() {
             return Ok(false);
         }
-        self.view_mut(prepared.authority.tab())?
+        let _ = self
+            .view_mut(prepared.authority.tab())?
             .view
             .cancel_navigation(prepared.navigation);
         Ok(true)
