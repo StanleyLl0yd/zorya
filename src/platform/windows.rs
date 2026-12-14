@@ -56,7 +56,7 @@ use winit::window::{Icon, Theme, Window, WindowId};
 
 const START_LOCATION: &str = EngineInternalPage::Start.display_location();
 const HTTP_SMOKE_BODY: &str = concat!(
-    "<main>Zorya real HTTP navigation</main>",
+    "<title>HTTP target</title><main>Zorya real HTTP navigation</main>",
     "<div style=\"height:900px;background:#ff0000\"></div>",
     "<div style=\"height:900px;background:#0000ff\"></div>"
 );
@@ -176,6 +176,7 @@ enum WorkerNavigationOutcome {
         location: String,
         status: u16,
         source_bytes: usize,
+        title: Option<String>,
     },
     Failed {
         message: String,
@@ -220,7 +221,7 @@ fn spawn_http_smoke_server(
                     }
                 }
                 let body = if link_smoke && index == 0 {
-                    r#"<body style="margin:0"><a href="/zorya-link-target" style="display:block;background:#ff0000;width:100px;height:40px">Next</a></body>"#
+                    r#"<title>Link source</title><body style="margin:0"><a href="/zorya-link-target" style="display:block;background:#ff0000;width:100px;height:40px">Next</a></body>"#
                 } else {
                     HTTP_SMOKE_BODY
                 };
@@ -6714,6 +6715,7 @@ impl NativeShell {
                         location,
                         status,
                         source_bytes,
+                        title,
                     } => {
                         let startup = self.startup_navigation == Some(target.navigation);
                         let http_smoke = startup
@@ -6754,11 +6756,12 @@ impl NativeShell {
                             self.presented_document = None;
                             self.pending_scroll = None;
                         }
-                        let commit = match self.browser.commit_navigation(
+                        let commit = match self.browser.commit_navigation_with_title(
                             target.window,
                             target.tab,
                             target.navigation,
                             &location,
+                            title,
                         ) {
                             Ok(commit) => commit,
                             Err(error) => {
@@ -7187,6 +7190,10 @@ impl NativeShell {
                                                     !frame.loading
                                                         && Some(frame.address.as_str())
                                                             == self.http_smoke_location.as_deref()
+                                                        && frame.buttons.iter().any(|button| {
+                                                            button.action == ChromeAction::SelectTab(self.tab)
+                                                                && button.label == "HTTP target"
+                                                        })
                                                 },
                                             )
                                         {
@@ -7202,6 +7209,13 @@ impl NativeShell {
                                             );
                                             return;
                                         };
+                                        if !frame.buttons.iter().any(|button| {
+                                            button.action == ChromeAction::SelectTab(self.tab)
+                                                && button.label == "Link source"
+                                        }) {
+                                            self.fail(event_loop, "native link smoke lost the source title");
+                                            return;
+                                        }
                                         self.link_smoke_source = self.presented_document;
                                         self.cursor_position = Some((
                                             10.0,
@@ -8144,6 +8158,7 @@ fn render_worker_main(
                                 location,
                                 status: 200,
                                 source_bytes: EngineInternalPage::Start.source_bytes(),
+                                title: None,
                             },
                             Err(message) => WorkerNavigationOutcome::InternalFailure { message },
                         };
@@ -8533,10 +8548,16 @@ impl RenderWorker {
                     location,
                     status,
                     source_bytes,
-                }) => WorkerNavigationOutcome::Committed {
-                    location,
-                    status,
-                    source_bytes,
+                }) => match self.engine.committed_document_title(tab) {
+                    Ok(title) => WorkerNavigationOutcome::Committed {
+                        location,
+                        status,
+                        source_bytes,
+                        title,
+                    },
+                    Err(error) => WorkerNavigationOutcome::InternalFailure {
+                        message: format!("Rarog committed title observation failed: {error}"),
+                    },
                 },
                 Ok(EngineNavigationPoll::Failed { message }) => {
                     WorkerNavigationOutcome::Failed { message }
