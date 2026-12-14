@@ -29,6 +29,10 @@ rarog-platform-windows = { git = "https://github.com/StanleyLl0yd/rarog", rev = 
 wgpu = { version = "=26.0.1", default-features = false, features = ["std", "wgsl", "dx12"] }
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06"] }
 
+[target.'cfg(windows)'.build-dependencies]
+find-msvc-tools = "=0.1.12"
+png = { version = "0.17", default-features = false }
+
 [lints.rust]
 unsafe_code = "forbid"
 

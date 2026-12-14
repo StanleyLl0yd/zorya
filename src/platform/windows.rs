@@ -8486,6 +8486,20 @@ impl WebContentSurface {
             .map_err(|error| format!("Web content surface resize failed: {error}"))
     }
 
+    fn plan_document_frame(
+        planner: &mut FramePlanner,
+        frame: &rarog_engine::ViewFrame<'_>,
+        size: SurfaceSize,
+    ) -> Result<FrameDecision, rarog_compositor::FramePlannerError> {
+        // Initial damage has no relationship to the previous document's pixels.
+        if matches!(frame.status, rarog_engine::FrameStatus::Initial)
+            && planner.pending_frame().is_none()
+        {
+            *planner = Self::new_planner();
+        }
+        frame.plan_compositor_frame(planner, size)
+    }
+
     fn present_frame(
         &mut self,
         frame: &rarog_engine::ViewFrame<'_>,
@@ -8494,14 +8508,14 @@ impl WebContentSurface {
         chrome: &ChromeFrame,
         origin: &str,
     ) -> Result<(), PresentationError> {
-        let decision = frame
-            .plan_compositor_frame(
-                &mut self.planner,
-                SurfaceSize::new(viewport.width(), viewport.height()),
-            )
-            .map_err(|error| {
-                PresentationError::Fatal(format!("failed to plan compositor frame: {error}"))
-            })?;
+        let decision = Self::plan_document_frame(
+            &mut self.planner,
+            frame,
+            SurfaceSize::new(viewport.width(), viewport.height()),
+        )
+        .map_err(|error| {
+            PresentationError::Fatal(format!("failed to plan compositor frame: {error}"))
+        })?;
 
         match decision {
             FrameDecision::Noop => self.present_retained(gpu, chrome, origin),
@@ -8743,6 +8757,51 @@ mod tests {
                 .unwrap()
                 .is_some()
         );
+    }
+
+    #[test]
+    fn replacing_document_in_same_view_requires_full_presentation() {
+        let browser = BrowserApp::bootstrap().unwrap();
+        let window = browser.windows().next().unwrap().id();
+        let tab = browser.window(window).unwrap().active_tab_id().unwrap();
+        let mut engine = EngineHost::new().unwrap();
+        engine.create_view(tab).unwrap();
+        let mut planner = WebContentSurface::new_planner();
+        let viewport = Viewport::new(320, 240);
+        let size = SurfaceSize::new(viewport.width(), viewport.height());
+
+        for html in ["<p>Domains</p>", "<p>Other document</p>", ""] {
+            engine.load_local_html(tab, html).unwrap();
+            let request = engine.begin_frame(tab).unwrap().unwrap();
+            let rendered = engine.render_frame(request, viewport).unwrap();
+            let frame = rendered.rarog_frame();
+            assert!(matches!(frame.status, rarog_engine::FrameStatus::Initial));
+            let FrameDecision::Submit(plan) =
+                WebContentSurface::plan_document_frame(&mut planner, frame, size).unwrap()
+            else {
+                panic!("document replacement must submit a frame");
+            };
+            assert_eq!(plan.update_kind(), rarog_compositor::FrameUpdateKind::Full);
+            assert_eq!(plan.damage(), &[size.rect()]);
+            planner.complete(plan.id()).unwrap();
+            engine.complete_frame(request).unwrap();
+        }
+
+        engine
+            .request_frame(tab, EngineFrameCause::Explicit)
+            .unwrap();
+        let request = engine.begin_frame(tab).unwrap().unwrap();
+        let rendered = engine.render_frame(request, viewport).unwrap();
+        let frame = rendered.rarog_frame();
+        assert!(matches!(
+            frame.status,
+            rarog_engine::FrameStatus::Incremental(_)
+        ));
+        assert!(matches!(
+            WebContentSurface::plan_document_frame(&mut planner, frame, size).unwrap(),
+            FrameDecision::Noop
+        ));
+        engine.complete_frame(request).unwrap();
     }
 
     #[test]

@@ -531,6 +531,34 @@ try {
 }
 Write-Output "release-executable-subsystem=windows-gui"
 
+$executablePath = (Resolve-Path -LiteralPath $executable).Path
+$versionInfo = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($executablePath)
+if ($versionInfo.FileDescription -cne "Zorya Web Browser" -or
+    $versionInfo.ProductName -cne "Zorya" -or
+    $versionInfo.FileVersion -cne "$Version.0" -or
+    $versionInfo.ProductVersion -cne $Version -or
+    $versionInfo.OriginalFilename -cne "zorya.exe" -or
+    $versionInfo.InternalName -cne "zorya" -or
+    $versionInfo.CompanyName -cne "Zorya Project" -or
+    [string]::IsNullOrWhiteSpace($versionInfo.LegalCopyright)) {
+    throw "release executable VERSIONINFO is missing or inconsistent"
+}
+# Count actual RT_GROUP_ICON resources, not the shell's generic fallback icon.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class ZoryaIconResources {
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    public static extern uint ExtractIconExW(string file, int index, IntPtr large, IntPtr small, uint count);
+}
+'@
+$iconGroups = [ZoryaIconResources]::ExtractIconExW($executablePath, -1, [IntPtr]::Zero, [IntPtr]::Zero, 0)
+if ($iconGroups -ne 1) {
+    throw "release executable must contain exactly one application icon group"
+}
+Write-Output "release-executable-resources=verified"
+
 $versionOutput = (& $executable --version | Out-String).Trim()
 Assert-Success "release executable version check"
 $expectedVersionOutput = "Zorya $Version"
