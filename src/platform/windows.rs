@@ -12,7 +12,7 @@ use crate::branding::application_icon;
 use crate::engine::{
     EngineCommittedDocumentAuthority, EngineFrameCause, EngineFrameRequest, EngineHost,
     EngineInternalPage, EngineNavigationPoll, EngineNavigationRequest, MAX_ROOT_SCROLL_DELTA,
-    Viewport,
+    PreparedLinkNavigation, Viewport,
 };
 use crate::recently_closed_tabs::RecentlyClosedTabs;
 use crate::{
@@ -195,6 +195,7 @@ struct PendingWorkerNavigation {
 fn spawn_http_smoke_server(
     request_count: usize,
     reject_first: bool,
+    link_smoke: bool,
 ) -> Result<String, std::io::Error> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let address = listener.local_addr()?;
@@ -208,7 +209,26 @@ fn spawn_http_smoke_server(
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
                 let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
                 let mut request = [0_u8; 4096];
-                let _ = stream.read(&mut request);
+                let mut count = 0;
+                while count < request.len() {
+                    match stream.read(&mut request[count..]) {
+                        Ok(0) | Err(_) => break,
+                        Ok(read) => count += read,
+                    }
+                    if request[..count].windows(2).any(|bytes| bytes == b"\r\n") {
+                        break;
+                    }
+                }
+                let body = if link_smoke && index == 0 {
+                    r#"<body style="margin:0"><a href="/zorya-link-target" style="display:block;background:#ff0000;width:100px;height:40px">Next</a></body>"#
+                } else {
+                    HTTP_SMOKE_BODY
+                };
+                if link_smoke && index == 1
+                    && !request[..count].starts_with(b"GET /zorya-link-target HTTP/")
+                {
+                    return;
+                }
                 let content_type = if reject_first && index == 0 {
                     "text/plain; charset=utf-8"
                 } else {
@@ -216,8 +236,8 @@ fn spawn_http_smoke_server(
                 };
                 let response = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    HTTP_SMOKE_BODY.len(),
-                    HTTP_SMOKE_BODY
+                    body.len(),
+                    body
                 );
                 let _ = stream.write_all(response.as_bytes());
                 let _ = stream.flush();
@@ -336,8 +356,12 @@ pub(crate) fn run_with_location(
         RunMode::ExitAfterRealHttpNavigation | RunMode::ExitAfterAddressNavigation
     ) {
         let reject_first = mode == RunMode::ExitAfterAddressNavigation;
-        let request_count = if reject_first { 4 } else { 1 };
-        Some(spawn_http_smoke_server(request_count, reject_first)?)
+        let request_count = if reject_first { 4 } else { 2 };
+        Some(spawn_http_smoke_server(
+            request_count,
+            reject_first,
+            !reject_first,
+        )?)
     } else {
         None
     };
@@ -450,6 +474,14 @@ enum WorkerEvent {
         target: AsyncTarget,
         result: Result<(), String>,
     },
+    LinkPrepared {
+        click: LinkClick,
+        result: Result<Option<PreparedLinkNavigation>, String>,
+    },
+    LinkDiscarded {
+        click: LinkClick,
+        result: Result<bool, String>,
+    },
     NavigationFinished {
         target: WorkerNavigationTarget,
         outcome: WorkerNavigationOutcome,
@@ -487,6 +519,18 @@ enum WorkerCommand {
     ReplaceSurface {
         target: AsyncTarget,
         surface: WindowsGpuSurface,
+    },
+    PrepareLink {
+        click: LinkClick,
+    },
+    DiscardLink {
+        click: LinkClick,
+        prepared: PreparedLinkNavigation,
+    },
+    BeginPreparedLink {
+        target: WorkerNavigationTarget,
+        click: LinkClick,
+        prepared: PreparedLinkNavigation,
     },
     BeginNavigation {
         target: WorkerNavigationTarget,
@@ -748,6 +792,13 @@ impl ScrollContext {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct LinkClick {
+    context: ScrollContext,
+    x: u32,
+    y: u32,
+}
+
 #[derive(Clone, Copy)]
 struct PendingScroll {
     context: ScrollContext,
@@ -835,6 +886,10 @@ struct NativeShell {
     presented_chrome: Option<ChromeFrame>,
     presented_document: Option<EngineCommittedDocumentAuthority>,
     pending_scroll: Option<PendingScroll>,
+    link_press: Option<LinkClick>,
+    pending_link: Option<LinkClick>,
+    link_cancelled: bool,
+    link_smoke_source: Option<EngineCommittedDocumentAuthority>,
     scroll_smoke_pending: bool,
     library_smoke_stage: Option<LibrarySmokeStage>,
     initial_navigation: Option<NavigationId>,
@@ -945,6 +1000,10 @@ impl NativeShell {
             presented_chrome: None,
             presented_document: None,
             pending_scroll: None,
+            link_press: None,
+            pending_link: None,
+            link_cancelled: false,
+            link_smoke_source: None,
             scroll_smoke_pending: false,
             library_smoke_stage: None,
             initial_navigation: Some(initial_navigation),
@@ -1480,8 +1539,8 @@ impl NativeShell {
                     return Err("restored-tab smoke materialized unexpected Views".into());
                 }
                 if self.http_smoke_location.is_none() {
-                    let location =
-                        spawn_http_smoke_server(2, false).map_err(|error| error.to_string())?;
+                    let location = spawn_http_smoke_server(2, false, false)
+                        .map_err(|error| error.to_string())?;
                     let start = self
                         .browser
                         .begin_navigation(self.browser_window, first, &location)
@@ -3526,7 +3585,17 @@ impl NativeShell {
         tab: TabId,
         start: NavigationStart,
     ) -> Result<NavigationId, String> {
+        self.dispatch_navigation_start_with_link(tab, start, None)
+    }
+
+    fn dispatch_navigation_start_with_link(
+        &mut self,
+        tab: TabId,
+        start: NavigationStart,
+        link: Option<(LinkClick, PreparedLinkNavigation)>,
+    ) -> Result<NavigationId, String> {
         let navigation = start.intent().id();
+        self.link_press = None;
         self.pending_scroll = None;
         self.presented_document = None;
         if self.profile_transition_in_progress() || self.pending_navigation_dispatch.is_some() {
@@ -3545,7 +3614,19 @@ impl NativeShell {
             .worker
             .as_ref()
             .ok_or_else(|| "render worker is unavailable".to_string())
-            .and_then(|worker| worker.begin_navigation(target, location));
+            .and_then(|worker| match link {
+                Some((click, prepared)) => {
+                    if prepared.location() != location.as_str() {
+                        return Err("prepared link differs from browser navigation intent".into());
+                    }
+                    worker.send(WorkerCommand::BeginPreparedLink {
+                        target,
+                        click,
+                        prepared,
+                    })
+                }
+                None => worker.begin_navigation(target, location),
+            });
         if let Err(error) = result {
             let _ = self.browser.fail_navigation(
                 self.browser_window,
@@ -3651,6 +3732,7 @@ impl NativeShell {
             || self.pending_surface.is_pending()
             || self.pending_tab_create.is_some()
             || self.pending_chrome_action.is_some()
+            || self.pending_link.is_some()
             || self.pending_navigation_dispatch.is_some()
             || self.pending_navigation_cancel.is_some()
         {
@@ -3736,6 +3818,7 @@ impl NativeShell {
             return Err(error);
         }
 
+        self.link_press = None;
         self.pending_chrome_frame = Some(chrome);
         self.needs_redraw = false;
         Ok(())
@@ -3744,6 +3827,7 @@ impl NativeShell {
     fn dispatch_pending_target_frame(&mut self) -> Result<(), String> {
         if self.pending_frame.is_pending()
             || self.pending_surface.is_pending()
+            || self.pending_link.is_some()
             || self.pending_navigation_dispatch.is_some()
         {
             return Ok(());
@@ -4823,6 +4907,7 @@ impl NativeShell {
             || self.pending_target_permit.is_some()
             || self.pending_navigation_cancel.is_some()
             || self.pending_navigation_dispatch.is_some()
+            || self.pending_link.is_some()
             || self.presentation.pending_activation().is_some()
             || self.presentation.content() != WebContentPresentation::Tab(self.tab)
             || self.window.as_ref().and_then(|window| window.is_visible()) != Some(true)
@@ -5239,6 +5324,135 @@ impl NativeShell {
             self.cancel_history_clear_prompt();
             self.blur_library_filter();
             self.cancel_address_edit()?;
+        }
+        Ok(())
+    }
+
+    fn link_context_is_current(&self, click: LinkClick) -> bool {
+        let context = click.context;
+        !self.pending_frame.is_pending()
+            && self.pending_scroll.is_none()
+            && self.pending_chrome_action.is_none()
+            && self.address_cursor.is_none()
+            && self.library_name_editor.is_none()
+            && !self.library_filter.focused
+            && self.history_clear_prompt.is_none()
+            && self.close_window_prompt.is_none()
+            && self.modifiers.is_empty()
+            && !self.pending_navigation_targets.contains_key(&self.tab)
+            && self.chrome_context()
+                == Some((context.profile, context.document.tab(), context.generation))
+            && self.current_chrome_layout() == Some(context.layout)
+            && self.presented_document == Some(context.document)
+            && self
+                .presented_chrome
+                .as_ref()
+                .is_some_and(|frame| context.matches(frame))
+            && click.x < context.layout.width
+            && click.y < context.layout.content_height()
+    }
+
+    fn link_click_at_cursor(&self) -> Option<LinkClick> {
+        let (x, y) = self.cursor_position?;
+        let frame = self.presented_chrome.as_ref()?;
+        let document = self.presented_document?;
+        if !frame.layout.contains_content(x, y) {
+            return None;
+        }
+        let click = LinkClick {
+            context: ScrollContext {
+                profile: frame.profile,
+                generation: frame.generation,
+                layout: frame.layout,
+                document,
+            },
+            x: x as u32,
+            y: (y - f64::from(frame.layout.header_height())) as u32,
+        };
+        self.link_context_is_current(click).then_some(click)
+    }
+
+    fn handle_primary_press(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
+        self.link_press = self.link_click_at_cursor();
+        if self.link_press.is_none() {
+            self.handle_chrome_click(event_loop)?;
+        }
+        Ok(())
+    }
+
+    fn handle_primary_release(&mut self) -> Result<bool, String> {
+        let Some(click) = self.link_press.take() else {
+            return Ok(false);
+        };
+        if self.link_click_at_cursor() != Some(click) {
+            return Ok(false);
+        }
+        self.worker
+            .as_ref()
+            .ok_or_else(|| "render worker is unavailable".to_string())?
+            .send(WorkerCommand::PrepareLink { click })?;
+        self.pending_link = Some(click);
+        self.link_cancelled = false;
+        Ok(true)
+    }
+
+    fn cancel_link_input(&mut self) {
+        self.link_press = None;
+        self.link_cancelled = true;
+    }
+
+    fn finish_link_preparation(
+        &mut self,
+        click: LinkClick,
+        result: Result<Option<PreparedLinkNavigation>, String>,
+    ) -> Result<(), String> {
+        if self.shutdown_requested {
+            return Ok(());
+        }
+        if self.pending_link.take() != Some(click) {
+            return Err("link preparation completed outside its pending presentation".into());
+        }
+        let Some(prepared) = result? else {
+            if self.link_smoke_source.is_some()
+                && self.run_mode == RunMode::ExitAfterRealHttpNavigation
+            {
+                return Err("native link smoke did not resolve the painted link".into());
+            }
+            if self.needs_redraw {
+                self.request_redraw();
+            }
+            return Ok(());
+        };
+        if self.link_cancelled || !self.link_context_is_current(click) {
+            self.worker
+                .as_ref()
+                .ok_or_else(|| "render worker is unavailable".to_string())?
+                .send(WorkerCommand::DiscardLink { click, prepared })?;
+            self.pending_link = Some(click);
+            return Ok(());
+        }
+        let location = prepared.location().to_owned();
+        if self.run_mode == RunMode::ExitAfterRealHttpNavigation {
+            let expected = self
+                .http_smoke_location
+                .as_deref()
+                .and_then(|location| location.strip_suffix("/zorya-http-smoke"))
+                .map(|origin| format!("{origin}/zorya-link-target"));
+            if expected.as_deref() != Some(location.as_str()) {
+                return Err("native link smoke resolved an unexpected location".into());
+            }
+            self.http_smoke_location = Some(location.clone());
+            self.http_smoke_committed = false;
+            self.http_smoke_frame = None;
+        }
+        let start = self
+            .browser
+            .begin_navigation(self.browser_window, self.tab, location)
+            .map_err(|error| error.to_string())?;
+        let navigation =
+            self.dispatch_navigation_start_with_link(self.tab, start, Some((click, prepared)))?;
+        if self.run_mode == RunMode::ExitAfterRealHttpNavigation {
+            self.startup_navigation = Some(navigation);
         }
         Ok(())
     }
@@ -6458,6 +6672,27 @@ impl NativeShell {
                     Err(error) => self.fail(event_loop, error),
                 }
             }
+            WorkerEvent::LinkPrepared { click, result } => {
+                if let Err(error) = self.finish_link_preparation(click, result) {
+                    self.fail(event_loop, error);
+                }
+            }
+            WorkerEvent::LinkDiscarded { click, result } => {
+                if self.shutdown_requested {
+                    return;
+                }
+                if self.pending_link.take() != Some(click) {
+                    self.fail(event_loop, "unexpected link discard completion");
+                    return;
+                }
+                if let Err(error) = result {
+                    self.fail(event_loop, error);
+                } else if self.run_mode == RunMode::ExitAfterRealHttpNavigation {
+                    self.fail(event_loop, "native link smoke lost its presented source");
+                } else if self.needs_redraw {
+                    self.request_redraw();
+                }
+            }
             WorkerEvent::NavigationFinished { target, outcome } => {
                 if self.pending_navigation_dispatch == Some(target) {
                     self.pending_navigation_dispatch = None;
@@ -6940,6 +7175,49 @@ impl NativeShell {
                                     self.scroll_smoke_pending = true;
                                     if let Err(error) = self.start_frame() {
                                         self.fail(event_loop, error);
+                                    }
+                                } else if self.run_mode == RunMode::ExitAfterRealHttpNavigation {
+                                    if let Some(previous) = self.link_smoke_source {
+                                        if self
+                                            .presented_document
+                                            .is_none_or(|current| current == previous)
+                                            || !info.rendered
+                                            || !self.presented_chrome.as_ref().is_some_and(
+                                                |frame| {
+                                                    !frame.loading
+                                                        && Some(frame.address.as_str())
+                                                            == self.http_smoke_location.as_deref()
+                                                },
+                                            )
+                                        {
+                                            self.fail(event_loop, "native link smoke did not present a fresh target document");
+                                            return;
+                                        }
+                                        self.shutdown(event_loop);
+                                    } else {
+                                        let Some(frame) = &self.presented_chrome else {
+                                            self.fail(
+                                                event_loop,
+                                                "native link smoke has no presented frame",
+                                            );
+                                            return;
+                                        };
+                                        self.link_smoke_source = self.presented_document;
+                                        self.cursor_position = Some((
+                                            10.0,
+                                            f64::from(frame.layout.header_height() + 10),
+                                        ));
+                                        let result = self
+                                            .handle_primary_press(event_loop)
+                                            .and_then(|()| self.handle_primary_release());
+                                        match result {
+                                            Ok(true) if self.link_smoke_source.is_some() => {}
+                                            Ok(_) => self.fail(
+                                                event_loop,
+                                                "native link smoke could not route primary click",
+                                            ),
+                                            Err(error) => self.fail(event_loop, error),
+                                        }
                                     }
                                 } else {
                                     self.shutdown(event_loop);
@@ -7430,6 +7708,8 @@ impl NativeShell {
         self.pending_navigation_cancel = None;
         self.pending_navigation_dispatch = None;
         self.http_smoke_frame = None;
+        self.pending_link = None;
+        self.link_press = None;
         self.pending_target_permit = None;
         self.surface_recovery_permit = None;
         self.pending_tab_create = None;
@@ -7592,11 +7872,13 @@ impl ApplicationHandler<WorkerEvent> for NativeShell {
 
         match event {
             WindowEvent::CloseRequested => {
+                self.cancel_link_input();
                 if let Err(error) = self.request_window_close(event_loop) {
                     self.fail(event_loop, error);
                 }
             }
             WindowEvent::ModifiersChanged(modifiers) => {
+                self.cancel_link_input();
                 self.modifiers = modifiers.state();
             }
             WindowEvent::KeyboardInput {
@@ -7604,25 +7886,46 @@ impl ApplicationHandler<WorkerEvent> for NativeShell {
                 is_synthetic,
                 ..
             } => {
+                self.cancel_link_input();
                 if let Err(error) = self.handle_keyboard_input(event_loop, event, is_synthetic) {
                     self.fail(event_loop, error);
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.cursor_position = Some((position.x, position.y));
+                if self.link_press.is_some() && self.link_press != self.link_click_at_cursor() {
+                    self.link_press = None;
+                }
             }
-            WindowEvent::CursorLeft { .. } => self.cursor_position = None,
+            WindowEvent::CursorLeft { .. } => {
+                self.cursor_position = None;
+                self.link_press = None;
+            }
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
                 button: MouseButton::Left,
                 ..
             } => {
-                if let Err(error) = self.handle_chrome_click(event_loop) {
+                if let Err(error) = self.handle_primary_press(event_loop) {
                     self.fail(event_loop, error);
                 }
             }
-            WindowEvent::MouseWheel { delta, .. } => self.handle_web_wheel(delta),
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: MouseButton::Left,
+                ..
+            } => {
+                if let Err(error) = self.handle_primary_release() {
+                    self.fail(event_loop, error);
+                }
+            }
+            WindowEvent::MouseInput { .. } => self.cancel_link_input(),
+            WindowEvent::MouseWheel { delta, .. } => {
+                self.cancel_link_input();
+                self.handle_web_wheel(delta);
+            }
             WindowEvent::Focused(false) => {
+                self.cancel_link_input();
                 self.cancel_history_clear_prompt();
                 self.pending_scroll = None;
                 self.blur_library_filter();
@@ -7632,6 +7935,7 @@ impl ApplicationHandler<WorkerEvent> for NativeShell {
                 }
             }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                self.cancel_link_input();
                 self.cancel_history_clear_prompt();
                 self.library_name_editor = None;
                 self.library_filter.blur();
@@ -7778,6 +8082,49 @@ fn render_worker_main(
                     if proxy
                         .send_event(WorkerEvent::SurfaceReplaced { target, result })
                         .is_err()
+                    {
+                        return;
+                    }
+                }
+                WorkerCommand::PrepareLink { click } => {
+                    let result = worker.prepare_link(click);
+                    if proxy
+                        .send_event(WorkerEvent::LinkPrepared { click, result })
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+                WorkerCommand::DiscardLink { click, prepared } => {
+                    let result = worker
+                        .engine
+                        .discard_prepared_link_navigation(prepared)
+                        .map_err(|error| error.to_string());
+                    if proxy
+                        .send_event(WorkerEvent::LinkDiscarded { click, result })
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+                WorkerCommand::BeginPreparedLink {
+                    target,
+                    click,
+                    prepared,
+                } => {
+                    if proxy
+                        .send_event(WorkerEvent::NavigationDispatchAccepted { target })
+                        .is_err()
+                    {
+                        return;
+                    }
+                    if let Err(message) = worker.begin_prepared_link(target, click, prepared)
+                        && proxy
+                            .send_event(WorkerEvent::NavigationFinished {
+                                target,
+                                outcome: WorkerNavigationOutcome::InternalFailure { message },
+                            })
+                            .is_err()
                     {
                         return;
                     }
@@ -8080,6 +8427,69 @@ impl RenderWorker {
                 return Err(format!("failed to begin Rarog navigation: {error}"));
             }
         };
+        self.pending_navigations.insert(
+            target.tab,
+            PendingWorkerNavigation {
+                target,
+                engine: request,
+            },
+        );
+        Ok(())
+    }
+
+    fn link_presentation_matches(&self, click: LinkClick) -> bool {
+        let context = click.context;
+        self.tab == context.document.tab()
+            && self.presentation_generation == context.generation
+            && self.last_viewport
+                == Some(Viewport::new(
+                    context.layout.width,
+                    context.layout.content_height(),
+                ))
+            && !self.pending_navigations.contains_key(&self.tab)
+            && click.x < context.layout.width
+            && click.y < context.layout.content_height()
+    }
+
+    fn prepare_link(&mut self, click: LinkClick) -> Result<Option<PreparedLinkNavigation>, String> {
+        self.ensure_active()?;
+        if !self.link_presentation_matches(click) {
+            return Ok(None);
+        }
+        self.engine
+            .prepare_painted_link_navigation(
+                click.context.document,
+                rarog_types::Point {
+                    x: click.x as f32,
+                    y: click.y as f32,
+                },
+            )
+            .map_err(|error| error.to_string())
+    }
+
+    fn begin_prepared_link(
+        &mut self,
+        target: WorkerNavigationTarget,
+        click: LinkClick,
+        prepared: PreparedLinkNavigation,
+    ) -> Result<(), String> {
+        self.ensure_active()?;
+        if target.window != self.window
+            || target.tab != self.tab
+            || target.profile != click.context.profile
+            || prepared.authority() != click.context.document
+            || !self.link_presentation_matches(click)
+        {
+            self.engine
+                .discard_prepared_link_navigation(prepared)
+                .map_err(|error| error.to_string())?;
+            return Err("prepared link targeted a stale browser presentation".into());
+        }
+        let request = self
+            .engine
+            .accept_prepared_link_navigation(prepared)
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| "prepared Rarog link is no longer current".to_string())?;
         self.pending_navigations.insert(
             target.tab,
             PendingWorkerNavigation {
