@@ -1868,7 +1868,7 @@ checksum = "ca45419789ae5a7899559e9512e58ca889e41f04f1f2445e9f4b290ceccd1d08"
 [[package]]
 name = "rarog-accessibility"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 dependencies = [
  "rarog-dom",
  "rarog-layout",
@@ -1878,7 +1878,7 @@ dependencies = [
 [[package]]
 name = "rarog-broker"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 dependencies = [
  "rarog-process",
 ]
@@ -1886,7 +1886,7 @@ dependencies = [
 [[package]]
 name = "rarog-compositor"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 dependencies = [
  "rarog-paint",
  "rarog-resources",
@@ -1896,7 +1896,7 @@ dependencies = [
 [[package]]
 name = "rarog-compositor-wgpu"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 dependencies = [
  "rarog-compositor",
  "rarog-paint",
@@ -1907,7 +1907,7 @@ dependencies = [
 [[package]]
 name = "rarog-css"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 dependencies = [
  "cssparser",
  "rarog-dom",
@@ -1917,12 +1917,15 @@ dependencies = [
 [[package]]
 name = "rarog-dom"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
+dependencies = [
+ "unicode-bidi",
+]
 
 [[package]]
 name = "rarog-engine"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 dependencies = [
  "rarog-accessibility",
  "rarog-compositor",
@@ -1935,15 +1938,17 @@ dependencies = [
  "rarog-platform",
  "rarog-resources",
  "rarog-scheduler",
+ "rarog-script",
  "rarog-scroll",
  "rarog-types",
  "rarog-url",
+ "unicode-segmentation",
 ]
 
 [[package]]
 name = "rarog-fetch"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 dependencies = [
  "rarog-url",
 ]
@@ -1951,7 +1956,7 @@ dependencies = [
 [[package]]
 name = "rarog-host"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 dependencies = [
  "rarog-broker",
  "rarog-fetch",
@@ -1967,7 +1972,7 @@ dependencies = [
 [[package]]
 name = "rarog-html"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 dependencies = [
  "html5ever",
  "rarog-dom",
@@ -1976,12 +1981,12 @@ dependencies = [
 [[package]]
 name = "rarog-ipc"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 
 [[package]]
 name = "rarog-layout"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 dependencies = [
  "rarog-css",
  "rarog-dom",
@@ -1995,12 +2000,12 @@ dependencies = [
 [[package]]
 name = "rarog-media"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 
 [[package]]
 name = "rarog-media-adapter"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 dependencies = [
  "rarog-media",
 ]
@@ -2008,7 +2013,7 @@ dependencies = [
 [[package]]
 name = "rarog-paint"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 dependencies = [
  "rarog-layout",
  "rarog-resources",
@@ -2021,12 +2026,12 @@ dependencies = [
 [[package]]
 name = "rarog-platform"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 
 [[package]]
 name = "rarog-platform-windows"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 dependencies = [
  "clipboard-win",
  "font-kit",
@@ -2045,7 +2050,7 @@ dependencies = [
 [[package]]
 name = "rarog-platform-windows-native"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 dependencies = [
  "windows",
  "windows-core",
@@ -2055,7 +2060,7 @@ dependencies = [
 [[package]]
 name = "rarog-process"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 dependencies = [
  "rarog-url",
 ]
@@ -2063,7 +2068,7 @@ dependencies = [
 [[package]]
 name = "rarog-resources"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 dependencies = [
  "rarog-types",
 ]
@@ -2071,17 +2076,17 @@ dependencies = [
 [[package]]
 name = "rarog-scheduler"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 
 [[package]]
 name = "rarog-script"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 
 [[package]]
 name = "rarog-scroll"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 dependencies = [
  "rarog-types",
 ]
@@ -2089,7 +2094,7 @@ dependencies = [
 [[package]]
 name = "rarog-storage"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 dependencies = [
  "rarog-process",
  "rarog-url",
@@ -2098,7 +2103,7 @@ dependencies = [
 [[package]]
 name = "rarog-text-opentype"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 dependencies = [
  "harfrust",
  "rarog-layout",
@@ -2107,13 +2112,14 @@ dependencies = [
 [[package]]
 name = "rarog-types"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 
 [[package]]
 name = "rarog-url"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 dependencies = [
+ "percent-encoding",
  "psl",
  "url",
 ]
@@ -2121,7 +2127,7 @@ dependencies = [
 [[package]]
 name = "rarog-websocket"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 dependencies = [
  "rarog-url",
 ]
@@ -2129,7 +2135,7 @@ dependencies = [
 [[package]]
 name = "rarog-workers"
 version = "0.1.0"
-source = "git+https://github.com/StanleyLl0yd/rarog?rev=9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d#9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d"
+source = "git+https://github.com/StanleyLl0yd/rarog?rev=838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46#838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46"
 dependencies = [
  "rarog-scheduler",
  "rarog-script",

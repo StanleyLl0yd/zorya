@@ -40,6 +40,8 @@ unavailable engine features block their own capabilities, not unrelated product 
 
 ### 0.3.0 — interactive browsing
 
+Comprehensive dependency and toolchain modernization is an explicit 0.3.0 objective ([#243](https://github.com/StanleyLl0yd/zorya/issues/243)). Review the entire resolved graph, update compatible stable dependencies and tools, document justified deferrals, and coordinate shared GPU/platform changes with Rarog. Preserve security, licensing, MSRV and native acceptance gates.
+
 After the 0.2.0 release boundary, integrate a reviewed, merged and independently verified Rarog revision. Prioritize supported same-origin link navigation, redirect exchanges, document subresources, forms and native content input, with real interaction and compatibility fixtures. Preserve engine ownership and explicit limitations. Do not promise general cross-site navigation, JavaScript compatibility or unsupported input.
 
 ### Ordinary browsing scenarios
