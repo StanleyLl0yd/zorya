@@ -8,7 +8,7 @@ https://github.com/StanleyLl0yd/rarog
 
 The dependency is pinned to exact commit:
 
-`9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d`
+`838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46`
 
 `rarog-compositor`, `rarog-engine`, `rarog-fetch`, `rarog-host`, `rarog-types`, and `rarog-url` are portable integration dependencies. On Windows, Zorya additionally uses `rarog-compositor-wgpu` and `rarog-platform-windows` for the public GPU/presentation boundary. Every Rarog crate uses the same exact revision.
 
@@ -32,6 +32,10 @@ verification and reviewed Windows license inventory before merge. Clipboard rema
 ### December 2026 readable document text integration
 
 Rarog #361 merged at `9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d`, replacing text placeholders with antialiased glyph outlines via the existing View/frame boundary. The engine includes DejaVu fonts and uses its OpenType shaper with skrifa and zeno. CSS family matching and proportional advances remain outside this bounded preview. Regenerate the lock from Cargo, review every resolved change and the Windows license inventory, and require upstream and downstream exact-main verification. Physical Windows acceptance remains separate; a distinct-pixel regression is not proof of readable native presentation.
+
+### 0.3.0 engine integration
+
+All eight exact Rarog pins advance to `838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46`, independently verified upstream. The Cargo-generated lock from run 49259449927 (artifact 16737379499) changes only the 29 Rarog source revisions and four dependency edges to already-resolved packages. No registry package version or package count changes. The Windows license inventory retains 252 dependencies and 491 evidence files; all 747 canonical lines match the prior reviewed manifest after normalizing the Rarog revision in 117 source identity rows. The reviewed digest changes from `644fab5ad113641a0d8f451a56ea128003d0970f22118be836f69447be4bf0c7` to `d50b91fb311f78a328196847fe93a1b308e5c8b747f7a6744033c3a6c51affcf`. Integration tests and full native qualification remain required. Web resource/script capabilities are not implicitly enabled by this dependency update.
 
 ### Upgrade procedure
 
