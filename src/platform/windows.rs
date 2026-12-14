@@ -8787,7 +8787,9 @@ mod tests {
             engine.complete_frame(request).unwrap();
         }
 
-        engine.request_frame(tab, EngineFrameCause::Explicit).unwrap();
+        engine
+            .request_frame(tab, EngineFrameCause::Explicit)
+            .unwrap();
         let request = engine.begin_frame(tab).unwrap().unwrap();
         let rendered = engine.render_frame(request, viewport).unwrap();
         let frame = rendered.rarog_frame();
