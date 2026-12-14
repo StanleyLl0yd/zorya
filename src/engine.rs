@@ -1886,19 +1886,36 @@ mod tests {
                 .requests
                 .remove(&ticket)
                 .ok_or_else(|| FetchError::network("unknown fixture ticket"))?;
+            let (content_type, body) = match request.url().as_str().rsplit('/').next() {
+                Some("scroll") => (
+                    "text/html; charset=utf-8",
+                    b"<div style=\"height:40px;background:#ff0000\"></div><div style=\"height:100px;background:#0000ff\"></div>".to_vec(),
+                ),
+                Some("utf8-bom") => (
+                    "text/html",
+                    "\u{feff}<p>Привет</p>".as_bytes().to_vec(),
+                ),
+                Some("utf8-meta") => (
+                    "text/html",
+                    "<meta charset=utf-8><p>Рарог!</p>".as_bytes().to_vec(),
+                ),
+                Some("utf8-undeclared") => ("text/html", b"<p>Undeclared</p>".to_vec()),
+                Some("utf8-invalid") => ("text/html; charset=utf-8", b"<p>\xff</p>".to_vec()),
+                Some("utf8-conflict") => (
+                    "text/html; charset=iso-8859-1",
+                    b"<meta charset=utf-8><p>Conflict</p>".to_vec(),
+                ),
+                _ => ("text/html; charset=utf-8", b"<main>Zorya HTTP</main>".to_vec()),
+            };
             let mut headers = HeaderList::default();
             headers
-                .append("content-type", "text/html; charset=utf-8")
+                .append("content-type", content_type)
                 .expect("fixture content type");
             FetchResponse::try_new(
                 Some(request.url().clone()),
                 200,
                 headers,
-                if request.url().as_str().ends_with("/scroll") {
-                    b"<div style=\"height:40px;background:#ff0000\"></div><div style=\"height:100px;background:#0000ff\"></div>".to_vec()
-                } else {
-                    b"<main>Zorya HTTP</main>".to_vec()
-                },
+                body,
                 request.max_response_body_bytes(),
             )
             .map(NetworkPoll::Complete)
@@ -1921,6 +1938,67 @@ mod tests {
         let network = FixtureNetwork::new(fail_on_poll, false, Arc::clone(&stats));
         let host = EngineHost::with_network(Some(Box::new(network))).expect("engine host");
         (host, stats)
+    }
+
+    #[test]
+    fn remote_utf8_declarations_render_and_invalid_encoding_preserves_document() {
+        let tab = initial_tab();
+        let (mut host, _) = engine_host_with_fixture(None);
+        host.create_view(tab).unwrap();
+
+        let mut previous_pixels = None;
+        for path in ["utf8-bom", "utf8-meta"] {
+            let location = format!("https://same.example/{path}");
+            let navigation = host.begin_navigation(tab, &location).unwrap().unwrap();
+            assert!(matches!(
+                host.poll_navigation(navigation).unwrap(),
+                EngineNavigationPoll::Committed {
+                    location: committed,
+                    status: 200,
+                    source_bytes,
+                } if committed == location && source_bytes > 0
+            ));
+            let request = host.begin_frame(tab).unwrap().unwrap();
+            let pixels = {
+                let frame = host.render_frame(request, Viewport::new(240, 96)).unwrap();
+                assert_eq!(frame.status(), EngineFrameStatus::Initial);
+                frame.inner.framebuffer.to_rgba8()
+            };
+            host.complete_frame(request).unwrap();
+            if let Some(previous) = &previous_pixels {
+                assert_ne!(&pixels, previous);
+            }
+            previous_pixels = Some(pixels);
+        }
+
+        let authority = host.committed_document_authority(tab).unwrap().unwrap();
+        let expected_pixels = previous_pixels.unwrap();
+        for (path, error) in [
+            ("utf8-undeclared", "UnsupportedEncoding"),
+            ("utf8-invalid", "InvalidDocumentEncoding"),
+            ("utf8-conflict", "UnsupportedEncoding"),
+        ] {
+            let location = format!("https://same.example/{path}");
+            let navigation = host.begin_navigation(tab, &location).unwrap().unwrap();
+            assert!(matches!(
+                host.poll_navigation(navigation).unwrap(),
+                EngineNavigationPoll::Failed { message }
+                    if message == format!("Document navigation failed: {error}")
+            ));
+            assert_eq!(
+                host.committed_document_authority(tab).unwrap(),
+                Some(authority)
+            );
+            assert_eq!(host.host.active_navigation_contexts(), 1);
+            host.request_frame(tab, EngineFrameCause::Explicit).unwrap();
+            let request = host.begin_frame(tab).unwrap().unwrap();
+            let pixels = {
+                let frame = host.render_frame(request, Viewport::new(240, 96)).unwrap();
+                frame.inner.framebuffer.to_rgba8()
+            };
+            host.complete_frame(request).unwrap();
+            assert_eq!(pixels, expected_pixels);
+        }
     }
 
     #[test]
