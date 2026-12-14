@@ -16,8 +16,8 @@ rarog-fetch = { git = "https://github.com/StanleyLl0yd/rarog", rev = "838ac707b5
 rarog-host = { git = "https://github.com/StanleyLl0yd/rarog", rev = "838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46" }
 rarog-types = { git = "https://github.com/StanleyLl0yd/rarog", rev = "838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46" }
 rarog-url = { git = "https://github.com/StanleyLl0yd/rarog", rev = "838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46" }
-reqwest = { version = "=0.13.4", default-features = false, features = ["rustls"] }
-tokio = { version = "=1.54.1", default-features = false, features = ["net", "rt", "sync", "time"] }
+reqwest = { version = "=0.13.5", default-features = false, features = ["rustls"] }
+tokio = { version = "=1.54.2", default-features = false, features = ["net", "rt", "sync", "time"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 font-kit = { version = "=0.14.3", default-features = false, features = ["source"] }
