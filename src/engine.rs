@@ -2690,6 +2690,31 @@ mod tests {
     }
 
     #[test]
+    fn closing_view_retires_stylesheet_transport() {
+        let tab = initial_tab();
+        let (mut host, stats) = engine_host_with_fixture(None);
+        host.create_view(tab).unwrap();
+        let navigation = host
+            .begin_navigation(tab, "https://same.example/stylesheet")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            host.poll_navigation(navigation).unwrap(),
+            EngineNavigationPoll::Committed { .. }
+        ));
+        let frame = host.begin_frame(tab).unwrap().unwrap();
+        host.render_frame(frame, Viewport::new(240, 96)).unwrap();
+        host.complete_frame(frame).unwrap();
+        host.poll_stylesheets().unwrap();
+        assert!(host.has_pending_stylesheets());
+        assert!(host.close_view(tab).unwrap());
+        assert!(!host.has_pending_stylesheets());
+        assert_eq!(host.poll_stylesheets().unwrap(), None);
+        assert_eq!(stats.lock().unwrap().cancels, 1);
+        assert_eq!(host.host.active_navigation_contexts(), 0);
+    }
+
+    #[test]
     fn stylesheet_transport_failure_keeps_document_and_does_not_retry() {
         let tab = initial_tab();
         let (mut host, stats) = engine_host_with_fixture(Some(2));

@@ -48,10 +48,12 @@ impl EngineHost {
     ) -> Result<Option<EngineCommittedDocumentAuthority>, EngineHostError> {
         if let Some(pending) = self.pending_stylesheet {
             let tab = pending.document.tab();
-            if self.committed_document_authority(tab)? != Some(pending.document)
-                || pending.started.elapsed() >= STYLESHEET_TIMEOUT
-            {
+            if self.committed_document_authority(tab)? != Some(pending.document) {
                 self.cancel_stylesheets(tab)?;
+                return Ok(None);
+            }
+            if pending.started.elapsed() >= STYLESHEET_TIMEOUT {
+                self.cancel_active_stylesheet(pending)?;
                 return Ok(None);
             }
             let hosted = self.view_mut(tab)?;
@@ -125,7 +127,10 @@ impl EngineHost {
             .expect("queued resource");
         let destination = resource.destination();
         let (id, request) = resource.into_parts();
-        if destination != RequestDestination::Style
+        let snapshot = self.host.navigation_context(source.authority().rarog_navigation_context())
+            .map_err(|error| EngineHostError::Host(error.to_string()))?;
+        if snapshot.origin() != Some(source.origin())
+            || destination != RequestDestination::Style
             || request.url().origin().ok().as_ref() != Some(source.origin())
             || !matches!(request.url().scheme(), "http" | "https")
             || request.method().as_str() != "GET"
@@ -182,7 +187,12 @@ impl EngineHost {
         let Some(pending) = active else {
             return Ok(());
         };
-        hosted.view.cancel_document_subresource(pending.resource);
+        self.cancel_active_stylesheet(pending)
+    }
+
+    fn cancel_active_stylesheet(&mut self, pending: PendingStylesheet) -> Result<(), EngineHostError> {
+        let tab = pending.document.tab();
+        self.view_mut(tab)?.view.cancel_document_subresource(pending.resource);
         self.pending_stylesheet = None;
         let cancel = match self.network.as_deref_mut() {
             Some(network) => self
