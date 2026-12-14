@@ -44,6 +44,8 @@ Comprehensive dependency and toolchain modernization is an explicit 0.3.0 object
 
 After the 0.2.0 release boundary, integrate a reviewed, merged and independently verified Rarog revision. Prioritize supported same-origin link navigation, redirect exchanges, document subresources, forms and native content input, with real interaction and compatibility fixtures. Preserve engine ownership and explicit limitations. Do not promise general cross-site navigation, JavaScript compatibility or unsupported input.
 
+The first interactive slice (#245) routes supported same-origin painted links through the normal browser navigation lifecycle, with deterministic authority/cancellation tests and Windows loopback debug/release coverage. It does not enable generic resource, script, form or external-protocol capabilities. The next slice is bounded engine-supported redirect exchanges and document resources.
+
 ### Ordinary browsing scenarios
 
 Verify a declared set of ordinary browsing scenarios: complete basic chrome, interactive pages,
