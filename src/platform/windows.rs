@@ -357,7 +357,11 @@ pub(crate) fn run_with_location(
     ) {
         let reject_first = mode == RunMode::ExitAfterAddressNavigation;
         let request_count = if reject_first { 4 } else { 2 };
-        Some(spawn_http_smoke_server(request_count, reject_first, !reject_first)?)
+        Some(spawn_http_smoke_server(
+            request_count,
+            reject_first,
+            !reject_first,
+        )?)
     } else {
         None
     };
@@ -1535,8 +1539,8 @@ impl NativeShell {
                     return Err("restored-tab smoke materialized unexpected Views".into());
                 }
                 if self.http_smoke_location.is_none() {
-                    let location =
-                        spawn_http_smoke_server(2, false, false).map_err(|error| error.to_string())?;
+                    let location = spawn_http_smoke_server(2, false, false)
+                        .map_err(|error| error.to_string())?;
                     let start = self
                         .browser
                         .begin_navigation(self.browser_window, first, &location)
@@ -5409,7 +5413,9 @@ impl NativeShell {
             return Err("link preparation completed outside its pending presentation".into());
         }
         let Some(prepared) = result? else {
-            if self.link_smoke_source.is_some() && self.run_mode == RunMode::ExitAfterRealHttpNavigation {
+            if self.link_smoke_source.is_some()
+                && self.run_mode == RunMode::ExitAfterRealHttpNavigation
+            {
                 return Err("native link smoke did not resolve the painted link".into());
             }
             if self.needs_redraw {
@@ -5443,11 +5449,8 @@ impl NativeShell {
             .browser
             .begin_navigation(self.browser_window, self.tab, location)
             .map_err(|error| error.to_string())?;
-        let navigation = self.dispatch_navigation_start_with_link(
-            self.tab,
-            start,
-            Some((click, prepared)),
-        )?;
+        let navigation =
+            self.dispatch_navigation_start_with_link(self.tab, start, Some((click, prepared)))?;
         if self.run_mode == RunMode::ExitAfterRealHttpNavigation {
             self.startup_navigation = Some(navigation);
         }
@@ -7175,11 +7178,17 @@ impl NativeShell {
                                     }
                                 } else if self.run_mode == RunMode::ExitAfterRealHttpNavigation {
                                     if let Some(previous) = self.link_smoke_source {
-                                        if self.presented_document.is_none_or(|current| current == previous)
+                                        if self
+                                            .presented_document
+                                            .is_none_or(|current| current == previous)
                                             || !info.rendered
-                                            || !self.presented_chrome.as_ref().is_some_and(|frame| {
-                                                !frame.loading && Some(frame.address.as_str()) == self.http_smoke_location.as_deref()
-                                            })
+                                            || !self.presented_chrome.as_ref().is_some_and(
+                                                |frame| {
+                                                    !frame.loading
+                                                        && Some(frame.address.as_str())
+                                                            == self.http_smoke_location.as_deref()
+                                                },
+                                            )
                                         {
                                             self.fail(event_loop, "native link smoke did not present a fresh target document");
                                             return;
@@ -7187,16 +7196,26 @@ impl NativeShell {
                                         self.shutdown(event_loop);
                                     } else {
                                         let Some(frame) = &self.presented_chrome else {
-                                            self.fail(event_loop, "native link smoke has no presented frame");
+                                            self.fail(
+                                                event_loop,
+                                                "native link smoke has no presented frame",
+                                            );
                                             return;
                                         };
                                         self.link_smoke_source = self.presented_document;
-                                        self.cursor_position = Some((10.0, f64::from(frame.layout.header_height() + 10)));
-                                        let result = self.handle_primary_press(event_loop)
+                                        self.cursor_position = Some((
+                                            10.0,
+                                            f64::from(frame.layout.header_height() + 10),
+                                        ));
+                                        let result = self
+                                            .handle_primary_press(event_loop)
                                             .and_then(|()| self.handle_primary_release());
                                         match result {
                                             Ok(true) if self.link_smoke_source.is_some() => {}
-                                            Ok(_) => self.fail(event_loop, "native link smoke could not route primary click"),
+                                            Ok(_) => self.fail(
+                                                event_loop,
+                                                "native link smoke could not route primary click",
+                                            ),
                                             Err(error) => self.fail(event_loop, error),
                                         }
                                     }
@@ -8069,26 +8088,43 @@ fn render_worker_main(
                 }
                 WorkerCommand::PrepareLink { click } => {
                     let result = worker.prepare_link(click);
-                    if proxy.send_event(WorkerEvent::LinkPrepared { click, result }).is_err() {
+                    if proxy
+                        .send_event(WorkerEvent::LinkPrepared { click, result })
+                        .is_err()
+                    {
                         return;
                     }
                 }
                 WorkerCommand::DiscardLink { click, prepared } => {
-                    let result = worker.engine.discard_prepared_link_navigation(prepared)
+                    let result = worker
+                        .engine
+                        .discard_prepared_link_navigation(prepared)
                         .map_err(|error| error.to_string());
-                    if proxy.send_event(WorkerEvent::LinkDiscarded { click, result }).is_err() {
+                    if proxy
+                        .send_event(WorkerEvent::LinkDiscarded { click, result })
+                        .is_err()
+                    {
                         return;
                     }
                 }
-                WorkerCommand::BeginPreparedLink { target, click, prepared } => {
-                    if proxy.send_event(WorkerEvent::NavigationDispatchAccepted { target }).is_err() {
+                WorkerCommand::BeginPreparedLink {
+                    target,
+                    click,
+                    prepared,
+                } => {
+                    if proxy
+                        .send_event(WorkerEvent::NavigationDispatchAccepted { target })
+                        .is_err()
+                    {
                         return;
                     }
                     if let Err(message) = worker.begin_prepared_link(target, click, prepared)
-                        && proxy.send_event(WorkerEvent::NavigationFinished {
-                            target,
-                            outcome: WorkerNavigationOutcome::InternalFailure { message },
-                        }).is_err()
+                        && proxy
+                            .send_event(WorkerEvent::NavigationFinished {
+                                target,
+                                outcome: WorkerNavigationOutcome::InternalFailure { message },
+                            })
+                            .is_err()
                     {
                         return;
                     }
@@ -8406,7 +8442,10 @@ impl RenderWorker {
         self.tab == context.document.tab()
             && self.presentation_generation == context.generation
             && self.last_viewport
-                == Some(Viewport::new(context.layout.width, context.layout.content_height()))
+                == Some(Viewport::new(
+                    context.layout.width,
+                    context.layout.content_height(),
+                ))
             && !self.pending_navigations.contains_key(&self.tab)
             && click.x < context.layout.width
             && click.y < context.layout.content_height()

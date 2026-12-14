@@ -8,8 +8,7 @@ use rarog_compositor::FrameCause;
 use rarog_engine::{
     BaseUrl, Engine, EngineError, FrameStatus, HostPolicy, NavigationCompletion,
     NavigationId as RarogNavigationId, NavigationRequest, NavigationStart as RarogNavigationStart,
-    NavigationStartOutcome, ResourceRequest,
-    View, ViewId, ViewOptions,
+    NavigationStartOutcome, ResourceRequest, View, ViewId, ViewOptions,
 };
 use rarog_fetch::{
     CredentialsMode, FetchError, FetchLimits, FetchMethod, FetchRequest, HeaderList,
@@ -1143,7 +1142,9 @@ impl EngineHost {
         let (generation, outcome) = {
             let hosted = self.view_mut(tab)?;
             if let Some(prepared) = hosted.prepared_link.take() {
-                let _ = hosted.view.cancel_navigation(prepared.transport().navigation());
+                let _ = hosted
+                    .view
+                    .cancel_navigation(prepared.transport().navigation());
             }
             (
                 hosted.generation,
@@ -1157,7 +1158,8 @@ impl EngineHost {
         let NavigationStartOutcome::Started(start) = outcome else {
             return Ok(None);
         };
-        self.start_hosted_navigation(tab, generation, *start).map(Some)
+        self.start_hosted_navigation(tab, generation, *start)
+            .map(Some)
     }
 
     #[cfg(any(target_os = "windows", test))]
@@ -2254,8 +2256,13 @@ mod tests {
             .prepare_painted_link_navigation(authority, point)
             .unwrap()
             .expect("painted link");
-        host.load_internal_page(tab, EngineInternalPage::Start).unwrap();
-        assert!(host.accept_prepared_link_navigation(prepared).unwrap().is_none());
+        host.load_internal_page(tab, EngineInternalPage::Start)
+            .unwrap();
+        assert!(
+            host.accept_prepared_link_navigation(prepared)
+                .unwrap()
+                .is_none()
+        );
         assert_eq!(stats.lock().unwrap().starts, 2);
         assert_eq!(host.host.active_navigation_contexts(), 0);
     }
