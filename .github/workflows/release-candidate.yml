@@ -10,6 +10,8 @@ on:
       - ".github/workflows/release.yml"
       - "Cargo.lock"
       - "Cargo.toml"
+      - "build.rs"
+      - "assets/branding/**"
       - "LICENSE"
       - "README-TECHNICAL-PREVIEW.md"
       - "docs/releases/**"

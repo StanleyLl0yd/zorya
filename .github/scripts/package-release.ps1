@@ -548,6 +548,7 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 public static class ZoryaIconResources {
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     public static extern uint ExtractIconExW(string file, int index, IntPtr large, IntPtr small, uint count);
 }

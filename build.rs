@@ -34,7 +34,10 @@ fn windows_resources() {
     let major: u16 = env!("CARGO_PKG_VERSION_MAJOR").parse().expect("major");
     let minor: u16 = env!("CARGO_PKG_VERSION_MINOR").parse().expect("minor");
     let patch: u16 = env!("CARGO_PKG_VERSION_PATCH").parse().expect("patch");
-    assert!(env!("CARGO_PKG_VERSION_PRE").is_empty(), "numeric versions only");
+    assert!(
+        env!("CARGO_PKG_VERSION_PRE").is_empty(),
+        "numeric versions only"
+    );
     let script = format!(
         r#"LANGUAGE 0x09, 0x01
 1 ICON "zorya.ico"
@@ -76,7 +79,10 @@ END
         .args(["/nologo", "/fo", "zorya.res", "zorya.rc"])
         .status()
         .expect("run Windows SDK resource compiler");
-    assert!(status.success(), "Windows resource compilation failed: {status}");
+    assert!(
+        status.success(),
+        "Windows resource compilation failed: {status}"
+    );
     println!(
         "cargo:rustc-link-arg-bin=zorya={}",
         out.join("zorya.res").display()
