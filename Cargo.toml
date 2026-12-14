@@ -30,7 +30,7 @@ wgpu = { version = "=26.0.1", default-features = false, features = ["std", "wgsl
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06"] }
 
 [target.'cfg(windows)'.build-dependencies]
-find-msvc-tools = "=0.1.12"
+find-msvc-tools = "=0.1.18"
 png = { version = "0.17", default-features = false }
 
 [lints.rust]

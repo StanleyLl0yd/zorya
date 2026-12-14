@@ -2112,7 +2112,9 @@ mod tests {
             };
             if let Some((status, location)) = redirect {
                 let mut headers = HeaderList::default();
-                headers.append("location", location).expect("fixture redirect");
+                headers
+                    .append("location", location)
+                    .expect("fixture redirect");
                 return FetchResponse::try_new(
                     Some(request.url().clone()),
                     status,
@@ -2381,7 +2383,10 @@ mod tests {
         let mut previous = host.pending_navigation_for(request).unwrap().unwrap();
         assert!(previous.exchange.is_initial());
         for path in ["redirect-second", "target"] {
-            assert_eq!(host.poll_navigation(request).unwrap(), EngineNavigationPoll::Pending);
+            assert_eq!(
+                host.poll_navigation(request).unwrap(),
+                EngineNavigationPoll::Pending
+            );
             let current = host.pending_navigation_for(request).unwrap().unwrap();
             assert_eq!(current.navigation, previous.navigation);
             assert_eq!(current.context, previous.context);
@@ -2389,10 +2394,17 @@ mod tests {
             assert_ne!(current.capability, previous.capability);
             assert_ne!(current.operation, previous.operation);
             assert_eq!(
-                host.host.navigation_context(current.context).unwrap().url().map(WebUrl::as_str),
+                host.host
+                    .navigation_context(current.context)
+                    .unwrap()
+                    .url()
+                    .map(WebUrl::as_str),
                 Some(format!("https://same.example/{path}").as_str())
             );
-            assert_eq!(host.committed_document_authority(tab).unwrap(), Some(committed));
+            assert_eq!(
+                host.committed_document_authority(tab).unwrap(),
+                Some(committed)
+            );
             assert_eq!(host.host.active_navigation_contexts(), 2);
             previous = current;
         }
@@ -2403,8 +2415,14 @@ mod tests {
         ));
         assert_eq!(stats.lock().unwrap().starts, 4);
         assert_eq!(host.host.active_navigation_contexts(), 1);
-        assert_ne!(host.committed_document_authority(tab).unwrap(), Some(committed));
-        assert_eq!(host.poll_navigation(request).unwrap(), EngineNavigationPoll::Stale);
+        assert_ne!(
+            host.committed_document_authority(tab).unwrap(),
+            Some(committed)
+        );
+        assert_eq!(
+            host.poll_navigation(request).unwrap(),
+            EngineNavigationPoll::Stale
+        );
     }
 
     #[test]
@@ -2436,18 +2454,30 @@ mod tests {
                     if message == format!("Document navigation failed: {error}")
             ));
             assert_eq!(stats.lock().unwrap().starts, starts);
-            assert_eq!(host.committed_document_authority(tab).unwrap(), Some(committed));
+            assert_eq!(
+                host.committed_document_authority(tab).unwrap(),
+                Some(committed)
+            );
             assert_eq!(host.host.active_navigation_contexts(), 1);
         }
         let request = host
             .begin_navigation(tab, "https://same.example/redirect-first")
             .unwrap()
             .unwrap();
-        assert_eq!(host.poll_navigation(request).unwrap(), EngineNavigationPoll::Pending);
+        assert_eq!(
+            host.poll_navigation(request).unwrap(),
+            EngineNavigationPoll::Pending
+        );
         assert!(host.cancel_navigation(request).unwrap());
         assert_eq!(stats.lock().unwrap().cancels, 1);
-        assert_eq!(host.poll_navigation(request).unwrap(), EngineNavigationPoll::Stale);
-        assert_eq!(host.committed_document_authority(tab).unwrap(), Some(committed));
+        assert_eq!(
+            host.poll_navigation(request).unwrap(),
+            EngineNavigationPoll::Stale
+        );
+        assert_eq!(
+            host.committed_document_authority(tab).unwrap(),
+            Some(committed)
+        );
         assert_eq!(host.host.active_navigation_contexts(), 1);
     }
 
@@ -2469,14 +2499,23 @@ mod tests {
             .begin_navigation(tab, "https://same.example/redirect-first")
             .unwrap()
             .unwrap();
-        assert_eq!(host.poll_navigation(request).unwrap(), EngineNavigationPoll::Pending);
+        assert_eq!(
+            host.poll_navigation(request).unwrap(),
+            EngineNavigationPoll::Pending
+        );
         assert!(matches!(
             host.poll_navigation(request).unwrap(),
             EngineNavigationPoll::Failed { .. }
         ));
-        assert_eq!(host.committed_document_authority(tab).unwrap(), Some(committed));
+        assert_eq!(
+            host.committed_document_authority(tab).unwrap(),
+            Some(committed)
+        );
         assert_eq!(host.host.active_navigation_contexts(), 1);
-        assert_eq!(host.poll_navigation(request).unwrap(), EngineNavigationPoll::Stale);
+        assert_eq!(
+            host.poll_navigation(request).unwrap(),
+            EngineNavigationPoll::Stale
+        );
     }
 
     #[test]
