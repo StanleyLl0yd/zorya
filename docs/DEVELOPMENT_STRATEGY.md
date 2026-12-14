@@ -25,28 +25,28 @@ functionality; never simulate support or silently claim compatibility.
 
 ## Release-oriented work
 
-Use ROADMAP.md as the canonical release plan. Review the existing Technical Preview before
+Use ROADMAP.md as the canonical release plan. Review the existing release before
 planning a new one; do not republish completed deliverables without justification. Adjust priorities
 and milestone sequencing to maximize product progress while preserving mandatory gates. Complete
-the next useful preview before unnecessary later-stage work. Independent safe browser work may
+the next useful release before unnecessary later-stage work. Independent safe browser work may
 proceed alongside Z4 security and upstream blockers. Separate mandatory release blockers,
 functional dependencies and future enhancements.
 
-- Technical Preview: launchable native Windows browser, real document navigation and rendering,
+- Initial releases: launchable native Windows browser, real document navigation and rendering,
   interactive address/tab/navigation controls, supported links/input/scroll/forms/resources,
   history/bookmarks/session use, reproducible secure packages and explicit limitations.
-- Alpha: measured ordinary browsing scenarios, complete basic chrome, usable interaction,
+- Ordinary browsing scenarios: measured ordinary browsing scenarios, complete basic chrome, usable interaction,
   supported authentication/storage, profiles/settings, secure downloads, trusted permissions,
   isolation, recovery, acceleration, accessibility, installation/update and physical Windows tests.
-- Beta: expanded measured Web-app/media compatibility, stable network/storage/background
+- Expanded compatibility and reliability: expanded measured Web-app/media compatibility, stable network/storage/background
   activity, mature downloads/permissions and profile isolation, verified private browsing,
   high-DPI/multi-monitor/accessibility, signed artifacts, updates, crash recovery, resource
   measurements and sustained external-testing reliability.
-- Release: stable declared scope, measured compatibility, independently verified security,
+- Mature supported browsing: stable declared scope, measured compatibility, independently verified security,
   no release-blocking defects, durable/migratable data, secure installation/update, reproducible
   provenance, representative performance/reliability, accessibility and support limitations.
 
-These are product objectives, not authorization to skip required checks. Do not claim general-Web
+Publish ordinary numeric GitHub Releases without preview or prerelease labels, as directed by the owner on 2026-12-14. These are product objectives, not authorization to skip required checks. Do not claim general-Web
 compatibility, production readiness or equivalence to established browsers without evidence.
 
 ## Independent engine boundary and dependency discipline
