@@ -1,12 +1,14 @@
 Package: clipboard-win
-Version: 5.4.1
+Version: 5.5.0
 Cargo license: BSL-1.0
 Cargo repository: https://github.com/DoumanAsh/clipboard-win
-Upstream commit for crates.io 5.4.1: 3b27cf2bfd1adcfa6e0264eb51c1025ddaf0f342
+Upstream commit for crates.io 5.5.0: a71229f8eab05000491982a0e6b4b3e66b3e0c6c
 Upstream LICENSE blob SHA: 36b7cd93cdfbac762f5be4c6ce276df2ea6305c2
 Upstream path: LICENSE
+Crates.io archive SHA-256: 9b76efc7832e7f5d7c01ab24ca5cd8041a47dd58e2f6054bfb53a815a2b4bf6f
+Provenance verification: GitHub Actions run 49284667219
 
 Reason for source-controlled copy:
-clipboard-win 5.4.1 declares BSL-1.0 but its crates.io include list omits LICENSE.
+clipboard-win 5.5.0 declares BSL-1.0 but its crates.io include list omits LICENSE.
 This file preserves the exact license text from the upstream source revision
 recorded by the crate's .cargo_vcs_info.json.
