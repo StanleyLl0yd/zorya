@@ -37,6 +37,10 @@ Rarog #361 merged at `9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d`, replacing text 
 
 All eight exact Rarog pins advance to `838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46`, independently verified upstream. The Cargo-generated lock from run 49259449927 (artifact 16737379499) changes only the 29 Rarog source revisions and four dependency edges to already-resolved packages. No registry package version or package count changes. The Windows license inventory retains 252 dependencies and 491 evidence files; all 747 canonical lines match the prior reviewed manifest after normalizing the Rarog revision in 117 source identity rows. The reviewed digest changes from `644fab5ad113641a0d8f451a56ea128003d0970f22118be836f69447be4bf0c7` to `d50b91fb311f78a328196847fe93a1b308e5c8b747f7a6744033c3a6c51affcf`. Integration tests and full native qualification remain required. Web resource/script capabilities are not implicitly enabled by this dependency update.
 
+### Network and TLS refresh for 0.3.0
+
+The targeted Cargo resolution in run 49275665439 updates 23 registry packages, including reqwest 0.13.5, Tokio 1.54.2, rustls 0.23.49 and the previously yanked pin-project-lite and serde family. It removes fs_extra; no new package identity is introduced. Cargo-generated lock blob `af57aa191a6288e88c0ac9fdb63e28853cd3df72` is retained exactly. The Windows inventory changes from 252 packages / 491 evidence files to 251 / 490. Complete 747-to-745-line manifest review confirmed unchanged declared license expressions and all retained license file contents except base64 LICENSE-MIT, whose upstream v0.23.1 copyright notice changes from 2015 Alice Maz to 2025 Alice Maz, Marshall Pierce; both exact file hashes verified against the upstream tags. Reviewed digest `5a48a270630cdf72c18c70b7d48972091580a893db306b48fa603a2c0c092d36`. All native, MSRV, security and package gates remain required; no transport policy or Rarog pin change.
+
 ### Upgrade procedure
 
 1. Review the Rarog changes between the current and proposed revisions.
