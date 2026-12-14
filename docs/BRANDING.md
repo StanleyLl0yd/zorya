@@ -21,6 +21,8 @@ The Windows shell embeds this PNG and decodes those original bytes at runtime fo
 
 If a platform later strictly requires a different icon container or raster size, that file is a technical derivative only. The original PNG remains the canonical source, must remain present unchanged, and must not be silently replaced by the derivative.
 
+Windows EXE resources are built from the same canonical PNG: the build script generates a multi-resolution ICO in Cargo's output directory (16, 24, 32, 48, 64, 128 and 256 pixels), embeds it using the Windows SDK resource compiler, and writes VERSIONINFO from the Cargo package version. No derivative replaces the original PNG. The release packager requires one actual icon resource group and the expected version metadata.
+
 The mark is a sunrise over a dark horizon inside a rounded midnight-blue field, framed by a violet orbit and warm solar light.
 
 ## Palette
