@@ -37,6 +37,10 @@ Rarog #361 merged at `9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d`, replacing text 
 
 All eight exact Rarog pins advance to `838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46`, independently verified upstream. The Cargo-generated lock from run 49259449927 (artifact 16737379499) changes only the 29 Rarog source revisions and four dependency edges to already-resolved packages. No registry package version or package count changes. The Windows license inventory retains 252 dependencies and 491 evidence files; all 747 canonical lines match the prior reviewed manifest after normalizing the Rarog revision in 117 source identity rows. The reviewed digest changes from `644fab5ad113641a0d8f451a56ea128003d0970f22118be836f69447be4bf0c7` to `d50b91fb311f78a328196847fe93a1b308e5c8b747f7a6744033c3a6c51affcf`. Integration tests and full native qualification remain required. Web resource/script capabilities are not implicitly enabled by this dependency update.
 
+### Windows build tool refresh
+
+The find-msvc-tools 0.1.12 to 0.1.18 update (#241) retains the existing Windows package and evidence counts (252 / 491). The candidate RC run 49272250980 reported the new digest `489cf6cb729948613393c06fd09a85b0df51e49dee534318ef3e47a314d4b340`. Reconstructing the previously reviewed 747-line manifest by changing only the version in the three find-msvc-tools package/license rows reproduces that exact SHA-256; both license file hashes and all other rows are unchanged. The baseline is updated to this reviewed digest, not a bypass of the packaging gate. Native and MSRV checks remain required.
+
 ### Upgrade procedure
 
 1. Review the Rarog changes between the current and proposed revisions.
