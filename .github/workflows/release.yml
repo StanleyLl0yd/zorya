@@ -1,4 +1,4 @@
-name: Publish Technical Preview
+name: Publish Release
 
 on:
   push:
@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build and verify Windows Technical Preview
+    name: Build and verify Windows release
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:
@@ -38,7 +38,7 @@ jobs:
         run: |
           $releaseMatch = [regex]::Match(
             $env:GITHUB_REF_NAME,
-            '^release-publish/v(?<version>[0-9]+[.][0-9]+[.][0-9]+(?:[-+][0-9A-Za-z.-]+)?)$'
+            '^release-publish/v(?<version>[0-9]+[.][0-9]+[.][0-9]+)$'
           )
           if (-not $releaseMatch.Success) {
             throw "invalid release publication ref: $env:GITHUB_REF_NAME"
@@ -200,7 +200,7 @@ jobs:
             -Executable (Join-Path "target/release" "zorya.exe") `
             -ScratchRoot (Join-Path $env:RUNNER_TEMP "zorya-bookmark-toggle-publish")
 
-      - name: Package Technical Preview
+      - name: Package release
         shell: pwsh
         env:
           CARGO_NET_OFFLINE: "true"
@@ -308,7 +308,7 @@ jobs:
           compression-level: 0
 
   attest:
-    name: Attest Windows Technical Preview
+    name: Attest Windows release
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -342,7 +342,7 @@ jobs:
             dist/zorya-*-windows-x86_64.zip.sha256
 
   publish:
-    name: Publish Windows Technical Preview
+    name: Publish Windows release
     needs: [build, attest]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -382,7 +382,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF_NAME" =~ ^release-publish/v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]
+          [[ "$GITHUB_REF_NAME" =~ ^release-publish/v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           version="${GITHUB_REF_NAME#release-publish/v}"
           tag="v$version"
           notes="docs/releases/$version.md"
@@ -410,7 +410,7 @@ jobs:
           echo "ZORYA_RELEASE_TAG=$tag" >> "$GITHUB_ENV"
           echo "ZORYA_RELEASE_NOTES=$notes" >> "$GITHUB_ENV"
 
-      - name: Publish GitHub prerelease
+      - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -418,7 +418,7 @@ jobs:
           package_name="zorya-$ZORYA_RELEASE_VERSION-windows-x86_64"
           archive="dist/$package_name.zip"
           checksum="$archive.sha256"
-          title="Zorya $ZORYA_RELEASE_VERSION Technical Preview"
+          title="Zorya $ZORYA_RELEASE_VERSION"
           test -f "$archive"
           test -f "$checksum"
           expected_main="$(printf '%s\trefs/heads/main' "$GITHUB_SHA")"
@@ -438,12 +438,13 @@ jobs:
             --verify-tag \
             --title "$title" \
             --notes-file "$ZORYA_RELEASE_NOTES" \
-            --prerelease
+            --latest
           test "$(git ls-remote --exit-code --tags origin "refs/tags/$ZORYA_RELEASE_TAG")" = "$expected_tag"
-          release_json="$(gh release view "$ZORYA_RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,assets)"
+          release_json="$(gh release view "$ZORYA_RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json tagName,name,isDraft,isPrerelease,assets)"
           test "$(jq -r '.tagName' <<< "$release_json")" = "$ZORYA_RELEASE_TAG"
           test "$(jq -r '.isDraft' <<< "$release_json")" = "false"
-          test "$(jq -r '.isPrerelease' <<< "$release_json")" = "true"
+          test "$(jq -r '.isPrerelease' <<< "$release_json")" = "false"
+          test "$(jq -r '.name' <<< "$release_json")" = "$title"
           jq -e --arg zip "$package_name.zip" --arg sum "$package_name.zip.sha256" '
             [.assets[].name] as $names |
             ($names | index($zip)) != null and ($names | index($sum)) != null

@@ -32,7 +32,7 @@ The candidate workflow performs the dependency fetch first and then runs the rel
 
 The generated package records the resolved Rarog commit in `BUILD-INFO.txt`.
 
-## Windows Technical Preview candidate
+## Windows release candidate
 
 The first release target is Windows 10/11 x86-64.
 
@@ -45,7 +45,7 @@ The candidate workflow must:
 5. build `zorya.exe` with the Cargo release profile;
 6. verify the executable version and Windows x86-64 PE GUI subsystem;
 7. run the real native-window/Rarog/DX12 `--native-smoke`;
-8. package the executable, Zorya license, Technical Preview notes, build provenance and third-party license material;
+8. package the executable, Zorya license, release notes, build provenance and third-party license material;
 9. create and verify the SHA-256 digest;
 10. extract the ZIP into a new directory;
 11. repeat the version and native smoke checks against the packaged executable;
@@ -95,11 +95,11 @@ Before creating a public GitHub Release:
 - signing status must be stated accurately;
 - no open issue may be silently represented as implemented.
 
-For Technical Preview releases, use prerelease status while the product remains intentionally incomplete.
+Per the owner decision of 2026-12-14, publish ordinary GitHub Releases with numeric three-part versions, title `Zorya <version>`, and prerelease status disabled. Describe the actual supported scope and limitations without implying production readiness. Preserve historical release records and immutable tags.
 
 ## Publication procedure
 
-Technical Preview publication uses an explicit short-lived `release-publish/v<version>` branch.
+Release publication uses an explicit short-lived `release-publish/v<version>` branch.
 
 The publication branch must be created from the exact current `main` commit after both normal CI and the release-candidate workflow have succeeded for that same commit. The publication workflow rejects a branch whose commit differs from current `main`, whose version differs from Cargo metadata, whose release notes are missing, or whose tag/release already exists.
 
@@ -116,8 +116,8 @@ After those guards pass, the publication workflow:
 7. uploads only the verified ZIP and SHA-256 file as an internal workflow artifact;
 8. in a separate least-privilege job with OIDC attestation permission, downloads and re-verifies those exact files and creates GitHub artifact attestations;
 9. in a separate publication job with `contents: write`, downloads the already-built artifacts, verifies their checksum and attestations, re-checks that the source commit is still current `main`, and establishes absence of the requested tag/release through successful queries (a query failure is not absence);
-10. creates the immutable `v<version>` Git reference through the create-only GitHub API, verifies its exact source commit and re-checks current `main`, then creates the prerelease using that verified existing tag, without rebuilding product code under a write-capable token;
-11. verifies the published tag still resolves to the exact source commit and the prerelease contains both required assets.
+10. creates the immutable `v<version>` Git reference through the create-only GitHub API, verifies its exact source commit and re-checks current `main`, then creates the ordinary release using that verified existing tag, without rebuilding product code under a write-capable token;
+11. verifies the published tag still resolves to the exact source commit and the ordinary release has the exact numeric title, is not a draft or prerelease, and contains both required assets.
 
 The build job never receives `contents: write`. The attestation job does not check out or execute repository code and is the only release job with `id-token: write`/`attestations: write`.
 
@@ -125,7 +125,7 @@ Do not create the public version tag manually before this workflow runs. The tag
 
 ## Signing and installer status
 
-The 0.1.0 and 0.2.0 Technical Preview packages are unsigned ZIP packages. They are not installers and do not contain updaters.
+The 0.1.0 and 0.2.0 packages are unsigned ZIP packages. They are not installers and do not contain updaters.
 
 Code signing, installer/update design and release-key handling remain later Z5 work. Never commit signing private keys or credentials to the repository.
 

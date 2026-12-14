@@ -9,9 +9,9 @@ Engineering workstream labels Z0–Z5 below preserve existing implementation his
 constraints; they are not sequential release gates for unrelated safe work. Z4 remains open.
 Product readiness is judged by actual observed browser behavior.
 
-### 0.2.0 Technical Preview — release qualification
+### 0.2.0 — release qualification
 
-The owner approved releasing the current browser functionality independently of the delayed Rarog #357 update on 2026-12-09. Subsequent physical Windows acceptance revealed unreadable page text (engine TextPlaceholder) and an extra console at launch (#235). Readable engine-painted glyphs on Start and simple external pages and ordinary GUI launch without an extra console are now explicit release blockers; do not treat navigation/commit smokes as visual acceptance. Freeze product scope for 0.2.0 except the required remediation. Zorya #236 addresses GUI launch; integrate Rarog #361 at exact reviewed merged revision, review the regenerated locked graph and font-license evidence, test glyph pixels through the existing View, and retain all release and physical acceptance gates. The historical 0.1.0 prerelease remains immutable. This preview provides a practical
+The owner approved releasing the current browser functionality independently of the delayed Rarog #357 update on 2026-12-09. Subsequent physical Windows acceptance revealed unreadable page text (engine TextPlaceholder) and an extra console at launch (#235). Readable engine-painted glyphs on Start and simple external pages and ordinary GUI launch without an extra console are now explicit release blockers; do not treat navigation/commit smokes as visual acceptance. Freeze product scope for 0.2.0 except the required remediation. Zorya #236 addresses GUI launch; integrate Rarog #361 at exact reviewed merged revision, review the regenerated locked graph and font-license evidence, test glyph pixels through the existing View, and retain all release and physical acceptance gates. The historical 0.1.0 prerelease remains immutable. This release provides a practical
 experimental Windows 10/11 browsing workflow within a declared supported scope:
 
 - Security maintenance: resolve all blocking RustSec findings, retain the locked graph, review
@@ -38,11 +38,11 @@ In parallel, resolve dependency gates and assess an exact verified Rarog integra
 Clipboard (#202, upstream #352), missing engine input/title/device-recovery contracts and other
 unavailable engine features block their own capabilities, not unrelated product work.
 
-### 0.3.0 Interactive Technical Preview — next
+### 0.3.0 — interactive browsing
 
 After the 0.2.0 release boundary, integrate a reviewed, merged and independently verified Rarog revision. Prioritize supported same-origin link navigation, redirect exchanges, document subresources, forms and native content input, with real interaction and compatibility fixtures. Preserve engine ownership and explicit limitations. Do not promise general cross-site navigation, JavaScript compatibility or unsupported input.
 
-### Alpha
+### Ordinary browsing scenarios
 
 Verify a declared set of ordinary browsing scenarios: complete basic chrome, interactive pages,
 common supported forms/authentication, cookies/storage, profile and settings management, history,
@@ -50,14 +50,14 @@ bookmarks, sessions, secure downloads, crash recovery, trusted permission mediat
 process/capability enforcement, accessible controls, GPU recovery, installation/update and physical
 Windows 10/11 runs. Require measured compatibility and independent security verification.
 
-### Beta
+### Expanded compatibility and reliability
 
 Expand verified real-site and Web-app compatibility, media, storage and background operations.
 Verify mature downloads/permissions, profile isolation, private browsing guarantees, accessibility,
 DPI/multi-monitor behavior, signed builds, reliable updates, crash recovery, stress and sustained
 use, performance and memory. No unsupported readiness claims.
 
-### Release
+### Mature supported browsing
 
 Stable supported browsing scope, measured compatibility, no unresolved release-blocking security,
 correctness, privacy or data-integrity defects, tested migration and recovery, secure installation
