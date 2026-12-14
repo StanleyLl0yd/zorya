@@ -182,6 +182,10 @@ impl PreparedLinkNavigation {
     pub(crate) fn location(&self) -> &str {
         &self.location
     }
+
+    pub(crate) fn authority(&self) -> EngineCommittedDocumentAuthority {
+        self.authority
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -2028,6 +2032,10 @@ mod tests {
                     "text/html; charset=utf-8",
                     b"<div style=\"height:40px;background:#ff0000\"></div><div style=\"height:100px;background:#0000ff\"></div>".to_vec(),
                 ),
+                Some("external-link") => (
+                    "text/html; charset=utf-8",
+                    b"<body style=\"margin:0\"><a href=\"https://other.example/target\" style=\"display:block;background:#ff0000;width:100px;height:40px\">Next</a></body>".to_vec(),
+                ),
                 Some("links") => (
                     "text/html; charset=utf-8",
                     b"<body style=\"margin:0\"><a href=\"/target\" style=\"display:block;background:#ff0000;width:100px;height:40px\">Next</a></body>".to_vec(),
@@ -2171,6 +2179,7 @@ mod tests {
             .unwrap()
             .expect("painted link");
         assert_eq!(prepared.location(), "https://same.example/target");
+        assert_eq!(prepared.authority(), authority);
         assert_eq!(stats.lock().unwrap().starts, 1);
         assert_eq!(host.host.active_navigation_contexts(), 1);
         assert!(
@@ -2201,6 +2210,54 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn prepared_link_rejects_cross_origin_and_replacement() {
+        let tab = initial_tab();
+        let (mut host, stats) = engine_host_with_fixture(None);
+        host.create_view(tab).unwrap();
+        let point = rarog_types::Point { x: 10.0, y: 10.0 };
+
+        let external = host
+            .begin_navigation(tab, "https://same.example/external-link")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            host.poll_navigation(external).unwrap(),
+            EngineNavigationPoll::Committed { .. }
+        ));
+        let frame = host.begin_frame(tab).unwrap().unwrap();
+        host.render_frame(frame, Viewport::new(240, 96)).unwrap();
+        host.complete_frame(frame).unwrap();
+        let authority = host.committed_document_authority(tab).unwrap().unwrap();
+        assert!(
+            host.prepare_painted_link_navigation(authority, point)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(stats.lock().unwrap().starts, 1);
+
+        let first = host
+            .begin_navigation(tab, "https://same.example/links")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            host.poll_navigation(first).unwrap(),
+            EngineNavigationPoll::Committed { .. }
+        ));
+        let frame = host.begin_frame(tab).unwrap().unwrap();
+        host.render_frame(frame, Viewport::new(240, 96)).unwrap();
+        host.complete_frame(frame).unwrap();
+        let authority = host.committed_document_authority(tab).unwrap().unwrap();
+        let prepared = host
+            .prepare_painted_link_navigation(authority, point)
+            .unwrap()
+            .expect("painted link");
+        host.load_internal_page(tab, EngineInternalPage::Start).unwrap();
+        assert!(host.accept_prepared_link_navigation(prepared).unwrap().is_none());
+        assert_eq!(stats.lock().unwrap().starts, 2);
+        assert_eq!(host.host.active_navigation_contexts(), 0);
     }
 
     #[test]

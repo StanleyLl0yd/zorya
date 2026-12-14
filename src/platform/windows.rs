@@ -209,7 +209,16 @@ fn spawn_http_smoke_server(
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
                 let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
                 let mut request = [0_u8; 4096];
-                let count = stream.read(&mut request).unwrap_or(0);
+                let mut count = 0;
+                while count < request.len() {
+                    match stream.read(&mut request[count..]) {
+                        Ok(0) | Err(_) => break,
+                        Ok(read) => count += read,
+                    }
+                    if request[..count].windows(2).any(|bytes| bytes == b"\r\n") {
+                        break;
+                    }
+                }
                 let body = if link_smoke && index == 0 {
                     r#"<body style="margin:0"><a href="/zorya-link-target" style="display:block;background:#ff0000;width:100px;height:40px">Next</a></body>"#
                 } else {
@@ -6675,6 +6684,8 @@ impl NativeShell {
                 }
                 if let Err(error) = result {
                     self.fail(event_loop, error);
+                } else if self.run_mode == RunMode::ExitAfterRealHttpNavigation {
+                    self.fail(event_loop, "native link smoke lost its presented source");
                 } else if self.needs_redraw {
                     self.request_redraw();
                 }
@@ -8427,6 +8438,7 @@ impl RenderWorker {
         if target.window != self.window
             || target.tab != self.tab
             || target.profile != click.context.profile
+            || prepared.authority() != click.context.document
             || !self.link_presentation_matches(click)
         {
             self.engine
