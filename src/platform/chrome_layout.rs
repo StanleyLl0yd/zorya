@@ -949,10 +949,15 @@ impl ChromeFrame {
         let slot_width = tab_space / count as u32;
         for (index, item) in tabs[start..start + count].iter().enumerate() {
             let location = item.display_location().unwrap_or("New tab");
-            let label = location
+            let url_label = location
                 .strip_prefix("https://")
                 .or_else(|| location.strip_prefix("http://"))
                 .unwrap_or(location);
+            // The current chrome font is ASCII-only; retain a readable URL fallback.
+            let label = item
+                .display_title()
+                .filter(|title| title.is_ascii())
+                .unwrap_or(url_label);
             let label = clipped(label, slot_width.saturating_sub(12) as usize / CELL_WIDTH);
             add(
                 ChromeRect::new(66 + index as u32 * slot_width, 4, slot_width - 3, 26),

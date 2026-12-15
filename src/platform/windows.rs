@@ -58,7 +58,7 @@ use winit::window::{Icon, Theme, Window, WindowId};
 
 const START_LOCATION: &str = EngineInternalPage::Start.display_location();
 const HTTP_SMOKE_BODY: &str = concat!(
-    "<main>Zorya real HTTP navigation</main>",
+    "<title>HTTP target</title><main>Zorya real HTTP navigation</main>",
     "<div style=\"height:900px;background:#ff0000\"></div>",
     "<div style=\"height:900px;background:#0000ff\"></div>"
 );
@@ -222,11 +222,25 @@ fn spawn_http_smoke_server(
                     }
                 }
                 let body = if link_smoke && index == 0 {
-                    r#"<body style="margin:0"><a href="/zorya-link-target" style="display:block;background:#ff0000;width:100px;height:40px">Next</a></body>"#
+                    r#"<head><title>Link source</title><link rel="stylesheet" href="/zorya-link.css"></head><body style="margin:0"><a href="/zorya-link-target">Next</a></body>"#
                 } else {
                     HTTP_SMOKE_BODY
                 };
                 if link_smoke && index == 1 {
+                    if !request[..count].starts_with(b"GET /zorya-link.css HTTP/") {
+                        return;
+                    }
+                    let css = "a {display:block;background:#ff0000;width:100px;height:40px;margin-left:64px}";
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/css; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        css.len(),
+                        css
+                    );
+                    let _ = stream.write_all(response.as_bytes());
+                    let _ = stream.flush();
+                    continue;
+                }
+                if link_smoke && index == 2 {
                     if !request[..count].starts_with(b"GET /zorya-link-target HTTP/") {
                         return;
                     }
@@ -236,7 +250,7 @@ fn spawn_http_smoke_server(
                     continue;
                 }
                 if link_smoke
-                    && index == 2
+                    && index == 3
                     && !request[..count].starts_with(b"GET /zorya-link-final HTTP/")
                 {
                     return;
@@ -368,7 +382,7 @@ pub(crate) fn run_with_location(
         RunMode::ExitAfterRealHttpNavigation | RunMode::ExitAfterAddressNavigation
     ) {
         let reject_first = mode == RunMode::ExitAfterAddressNavigation;
-        let request_count = if reject_first { 4 } else { 3 };
+        let request_count = 4;
         Some(spawn_http_smoke_server(
             request_count,
             reject_first,
@@ -494,6 +508,9 @@ enum WorkerEvent {
         click: LinkClick,
         result: Result<bool, String>,
     },
+    StylesheetFinished {
+        result: Result<EngineCommittedDocumentAuthority, String>,
+    },
     NavigationFinished {
         target: WorkerNavigationTarget,
         outcome: WorkerNavigationOutcome,
@@ -557,9 +574,9 @@ enum WorkerCommand {
     },
 }
 
-#[derive(Clone, Copy)]
 struct PresentedFrame {
     document: Option<EngineCommittedDocumentAuthority>,
+    title: Option<(NavigationId, Option<String>)>,
     scroll_changed: bool,
     rendered: bool,
 }
@@ -902,6 +919,8 @@ struct NativeShell {
     pending_link: Option<LinkClick>,
     link_cancelled: bool,
     link_smoke_source: Option<EngineCommittedDocumentAuthority>,
+    link_smoke_stylesheet_ready: bool,
+    link_smoke_target_rendered: Option<EngineCommittedDocumentAuthority>,
     scroll_smoke_pending: bool,
     library_smoke_stage: Option<LibrarySmokeStage>,
     initial_navigation: Option<NavigationId>,
@@ -1016,6 +1035,8 @@ impl NativeShell {
             pending_link: None,
             link_cancelled: false,
             link_smoke_source: None,
+            link_smoke_stylesheet_ready: false,
+            link_smoke_target_rendered: None,
             scroll_smoke_pending: false,
             library_smoke_stage: None,
             initial_navigation: Some(initial_navigation),
@@ -6707,6 +6728,34 @@ impl NativeShell {
                     self.request_redraw();
                 }
             }
+            WorkerEvent::StylesheetFinished { result } => {
+                if self.shutdown_requested {
+                    return;
+                }
+                match result {
+                    Ok(document) if self.presented_document == Some(document) => {
+                        self.cancel_link_input();
+                        self.pending_scroll = None;
+                        self.presented_document = None;
+                        self.needs_redraw = true;
+                        if self.run_mode == RunMode::ExitAfterRealHttpNavigation
+                            && self.link_smoke_source.is_none()
+                        {
+                            self.link_smoke_stylesheet_ready = true;
+                            self.http_smoke_frame = None;
+                            if let Err(error) = self.dispatch_http_smoke_frame() {
+                                self.fail(event_loop, error);
+                            }
+                        } else {
+                            self.request_redraw();
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        self.fail(event_loop, format!("stylesheet lifecycle failed: {error}"))
+                    }
+                }
+            }
             WorkerEvent::NavigationFinished { target, outcome } => {
                 if self.pending_navigation_dispatch == Some(target) {
                     self.pending_navigation_dispatch = None;
@@ -7032,6 +7081,7 @@ impl NativeShell {
                             return;
                         }
 
+                        let mut title_changed = false;
                         if permit.tab() == self.tab
                             && permit.generation() == self.presentation.generation()
                             && self.presentation.content() == WebContentPresentation::Tab(self.tab)
@@ -7039,6 +7089,26 @@ impl NativeShell {
                         {
                             self.presented_chrome = Some(chrome);
                             self.presented_document = info.document;
+                            if let Some((navigation, title)) = info.title {
+                                match self.browser.observe_committed_title(
+                                    target.window(),
+                                    target.tab(),
+                                    navigation,
+                                    title,
+                                ) {
+                                    Ok(changed) => title_changed = changed,
+                                    Err(error) => {
+                                        self.fail(event_loop, error.to_string());
+                                        return;
+                                    }
+                                }
+                            }
+                            if title_changed {
+                                self.needs_redraw = true;
+                                if self.run_mode != RunMode::ExitAfterRealHttpNavigation {
+                                    self.request_redraw();
+                                }
+                            }
                         }
 
                         if completed_target {
@@ -7192,15 +7262,36 @@ impl NativeShell {
                                     }
                                 } else if self.run_mode == RunMode::ExitAfterRealHttpNavigation {
                                     if let Some(previous) = self.link_smoke_source {
+                                        if info.rendered
+                                            && self
+                                                .presented_document
+                                                .is_some_and(|current| current != previous)
+                                        {
+                                            self.link_smoke_target_rendered =
+                                                self.presented_document;
+                                        }
+                                        if title_changed {
+                                            self.http_smoke_frame = None;
+                                            if let Err(error) = self.dispatch_http_smoke_frame() {
+                                                self.fail(event_loop, error);
+                                            }
+                                            return;
+                                        }
                                         if self
                                             .presented_document
                                             .is_none_or(|current| current == previous)
-                                            || !info.rendered
+                                            || self.link_smoke_target_rendered
+                                                != self.presented_document
                                             || !self.presented_chrome.as_ref().is_some_and(
                                                 |frame| {
                                                     !frame.loading
                                                         && Some(frame.address.as_str())
                                                             == self.http_smoke_location.as_deref()
+                                                        && frame.buttons.iter().any(|button| {
+                                                            button.action
+                                                                == ChromeAction::SelectTab(self.tab)
+                                                                && button.label == "HTTP target"
+                                                        })
                                                 },
                                             )
                                         {
@@ -7216,9 +7307,26 @@ impl NativeShell {
                                             );
                                             return;
                                         };
+                                        if !self.link_smoke_stylesheet_ready {
+                                            return;
+                                        }
+                                        if !info.rendered || info.document.is_none() {
+                                            self.fail(event_loop, "stylesheet smoke did not present a fresh document frame");
+                                            return;
+                                        }
+                                        if !frame.buttons.iter().any(|button| {
+                                            button.action == ChromeAction::SelectTab(self.tab)
+                                                && button.label == "Link source"
+                                        }) {
+                                            self.fail(
+                                                event_loop,
+                                                "native link smoke lost the source title",
+                                            );
+                                            return;
+                                        }
                                         self.link_smoke_source = self.presented_document;
                                         self.cursor_position = Some((
-                                            10.0,
+                                            74.0,
                                             f64::from(frame.layout.header_height() + 10),
                                         ));
                                         let result = self
@@ -8027,7 +8135,8 @@ fn render_worker_main(
     }
 
     loop {
-        let command = if worker.has_pending_navigation() {
+        let command = if worker.has_pending_navigation() || worker.engine.has_pending_stylesheets()
+        {
             match receiver.recv_timeout(NAVIGATION_POLL_INTERVAL) {
                 Ok(command) => Some(command),
                 Err(RecvTimeoutError::Timeout) => None,
@@ -8210,6 +8319,23 @@ fn render_worker_main(
                 return;
             }
         }
+        let result = match worker.engine.poll_stylesheets() {
+            Ok(Some(document)) => {
+                if document.tab() == worker.tab {
+                    worker.last_viewport = None;
+                }
+                Some(Ok(document))
+            }
+            Ok(None) => None,
+            Err(error) => Some(Err(error.to_string())),
+        };
+        if let Some(result) = result
+            && proxy
+                .send_event(WorkerEvent::StylesheetFinished { result })
+                .is_err()
+        {
+            return;
+        }
     }
 }
 
@@ -8224,6 +8350,7 @@ struct RenderWorker {
     last_request_id: u64,
     last_viewport: Option<Viewport>,
     pending_navigations: BTreeMap<TabId, PendingWorkerNavigation>,
+    committed_navigations: BTreeMap<TabId, NavigationId>,
 }
 
 impl RenderWorker {
@@ -8266,6 +8393,7 @@ impl RenderWorker {
             last_request_id: init_target.request().get(),
             last_viewport: None,
             pending_navigations: BTreeMap::new(),
+            committed_navigations: BTreeMap::new(),
         })
     }
 
@@ -8331,6 +8459,7 @@ impl RenderWorker {
             ));
         }
         self.pending_navigations.remove(&tab);
+        self.committed_navigations.remove(&tab);
         if !self.engine.close_view(tab).map_err(|error| {
             format!("failed to retire Rarog View for tab {}: {error}", tab.get())
         })? {
@@ -8372,6 +8501,7 @@ impl RenderWorker {
 
         self.engine = engine;
         self.pending_navigations.clear();
+        self.committed_navigations.clear();
         self.window = target.window();
         self.tab = target.tab();
         self.presentation_generation = generation;
@@ -8393,7 +8523,9 @@ impl RenderWorker {
                 target.tab.get()
             ));
         }
-        Self::load_start_document(&mut self.engine, &mut self.pending_navigations, target.tab)
+        Self::load_start_document(&mut self.engine, &mut self.pending_navigations, target.tab)?;
+        self.committed_navigations.remove(&target.tab);
+        Ok(())
     }
 
     fn load_start_document(
@@ -8547,11 +8679,15 @@ impl RenderWorker {
                     location,
                     status,
                     source_bytes,
-                }) => WorkerNavigationOutcome::Committed {
-                    location,
-                    status,
-                    source_bytes,
-                },
+                }) => {
+                    self.committed_navigations
+                        .insert(tab, pending.target.navigation);
+                    WorkerNavigationOutcome::Committed {
+                        location,
+                        status,
+                        source_bytes,
+                    }
+                }
                 Ok(EngineNavigationPoll::Failed { message }) => {
                     WorkerNavigationOutcome::Failed { message }
                 }
@@ -8632,6 +8768,7 @@ impl RenderWorker {
         };
         let info = PresentedFrame {
             document,
+            title: None,
             scroll_changed,
             rendered: false,
         };
@@ -8735,6 +8872,15 @@ impl RenderWorker {
                     .complete_frame(request)
                     .map_err(|error| format!("failed to complete Rarog frame request: {error}"))?;
                 info.rendered = true;
+                if info.document.is_some()
+                    && let Some(navigation) = self.committed_navigations.get(&self.tab).copied()
+                {
+                    let title = self
+                        .engine
+                        .committed_document_title(self.tab)
+                        .map_err(|error| error.to_string())?;
+                    info.title = Some((navigation, title));
+                }
                 Ok(FrameOutcome::Presented(info))
             }
             Err(error) => {

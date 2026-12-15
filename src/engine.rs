@@ -21,12 +21,15 @@ use rarog_host::{
 };
 use rarog_types::Size;
 use rarog_url::WebUrl;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(any(target_os = "windows", test))]
 pub(crate) const MAX_ROOT_SCROLL_DELTA: f32 = 4096.0;
+
+mod stylesheets;
+use stylesheets::PendingStylesheet;
 
 static NEXT_ENGINE_HOST_INSTANCE: AtomicU64 = AtomicU64::new(1);
 const START_INTERNAL_PAGE_SOURCE: &str = include_str!("../assets/z1-start.html");
@@ -726,6 +729,7 @@ struct HostedView {
     committed_internal_page: Option<CommittedInternalPage>,
     pending_navigation: Option<PendingHostedNavigation>,
     prepared_link: Option<RarogNavigationStart>,
+    stylesheets: VecDeque<rarog_engine::DocumentSubresource>,
 }
 
 struct ZoryaHostPolicy;
@@ -736,8 +740,10 @@ impl HostPolicy for ZoryaHostPolicy {
             .is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
     }
 
-    fn allow_resource_request(&self, _view: ViewId, _request: &ResourceRequest) -> bool {
-        false
+    fn allow_resource_request(&self, _view: ViewId, request: &ResourceRequest) -> bool {
+        request.destination == rarog_engine::RequestDestination::Style
+            && WebUrl::parse(request.url.as_str())
+                .is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
     }
 }
 
@@ -747,6 +753,7 @@ pub struct EngineHost {
     host: HostControlPlane,
     network: Option<Box<dyn NetworkCapability>>,
     views: BTreeMap<TabId, HostedView>,
+    pending_stylesheet: Option<PendingStylesheet>,
     next_view_generation: u64,
     next_internal_document_token: u64,
 }
@@ -765,6 +772,7 @@ impl EngineHost {
                 .map_err(|error| EngineHostError::Host(error.to_string()))?,
             network,
             views: BTreeMap::new(),
+            pending_stylesheet: None,
             next_view_generation: 1,
             next_internal_document_token: 1,
         })
@@ -786,17 +794,22 @@ impl EngineHost {
                 committed_internal_page: None,
                 pending_navigation: None,
                 prepared_link: None,
+                stylesheets: VecDeque::new(),
             },
         );
         Ok(())
     }
 
     pub fn close_view(&mut self, tab: TabId) -> Result<bool, EngineHostError> {
-        let Some(hosted) = self.views.remove(&tab) else {
+        if !self.views.contains_key(&tab) {
             return Ok(false);
-        };
-
-        self.cleanup_navigation_authority(hosted.pending_navigation, hosted.committed_context)?;
+        }
+        let resources = self.cancel_stylesheets(tab);
+        let hosted = self.views.remove(&tab).expect("validated view");
+        let cleanup =
+            self.cleanup_navigation_authority(hosted.pending_navigation, hosted.committed_context);
+        resources?;
+        cleanup?;
         Ok(true)
     }
 
@@ -838,6 +851,20 @@ impl EngineHost {
             navigation_context: context,
             site_process: EngineSiteProcessToken(process.get()),
         }))
+    }
+
+    #[cfg(any(target_os = "windows", test))]
+    pub(crate) fn committed_document_title(
+        &self,
+        tab: TabId,
+    ) -> Result<Option<String>, EngineHostError> {
+        if self.committed_document_authority(tab)?.is_none() {
+            return Ok(None);
+        }
+        Ok(self
+            .views
+            .get(&tab)
+            .and_then(|hosted| hosted.view.document_title()))
     }
 
     pub fn committed_internal_page_authority(
@@ -1086,6 +1113,7 @@ impl EngineHost {
         tab: TabId,
         source: impl Into<String>,
     ) -> Result<(), EngineHostError> {
+        self.cancel_stylesheets(tab)?;
         let (pending, committed) = {
             let hosted = self.view_mut(tab)?;
             hosted.view.load_html(source, BaseUrl::about_blank())?;
@@ -1107,6 +1135,7 @@ impl EngineHost {
         page: EngineInternalPage,
     ) -> Result<EngineCommittedInternalPageAuthority, EngineHostError> {
         let document = self.allocate_internal_document_token()?;
+        self.cancel_stylesheets(tab)?;
         let (generation, pending, committed) = {
             let hosted = self.view_mut(tab)?;
             hosted
@@ -1402,6 +1431,7 @@ impl EngineHost {
 
                 match completion {
                     NavigationCompletion::Committed(commit) => {
+                        let resources = self.cancel_stylesheets(request.tab);
                         let previous = {
                             let hosted = self.view_mut(request.tab)?;
                             hosted.committed_internal_page = None;
@@ -1412,6 +1442,7 @@ impl EngineHost {
                                 .close_navigation_context(previous)
                                 .map_err(|error| EngineHostError::Host(error.to_string()))?;
                         }
+                        resources?;
                         Ok(EngineNavigationPoll::Committed {
                             location: commit.url().as_str().to_owned(),
                             status: commit.status(),
@@ -1613,7 +1644,7 @@ impl EngineHost {
             .active_frame_request()
             .expect("validated frame request remains active");
         hosted.view.complete_frame_request(active)?;
-        Ok(())
+        self.discover_stylesheets(request.tab)
     }
 
     pub fn discard_frame(&mut self, request: EngineFrameRequest) -> Result<(), EngineHostError> {
@@ -1793,7 +1824,7 @@ mod tests {
     }
 
     #[test]
-    fn product_host_policy_allows_only_http_https_and_denies_resources() {
+    fn product_host_policy_allows_only_http_https_and_stylesheets() {
         let policy = ZoryaHostPolicy;
         let view = ViewId(1);
 
@@ -1818,7 +1849,22 @@ mod tests {
             BaseUrl::new("https://example.com/style.css"),
             rarog_engine::RequestDestination::Style,
         );
-        assert!(!policy.allow_resource_request(view, &resource));
+        assert!(policy.allow_resource_request(view, &resource));
+        for destination in [
+            rarog_engine::RequestDestination::Script,
+            rarog_engine::RequestDestination::Image,
+            rarog_engine::RequestDestination::Font,
+            rarog_engine::RequestDestination::Other,
+        ] {
+            let request =
+                ResourceRequest::new(BaseUrl::new("https://example.com/asset"), destination);
+            assert!(!policy.allow_resource_request(view, &request));
+        }
+        let local = ResourceRequest::new(
+            BaseUrl::new("file:///tmp/style.css"),
+            rarog_engine::RequestDestination::Style,
+        );
+        assert!(!policy.allow_resource_request(view, &local));
     }
 
     #[test]
@@ -2125,6 +2171,18 @@ mod tests {
                 .map(NetworkPoll::Complete);
             }
             let (content_type, body) = match path {
+                Some("stylesheet") => (
+                    "text/html; charset=utf-8",
+                    b"<head><link rel=\"stylesheet\" href=\"/style.css\"><link rel=\"stylesheet\" href=\"https://other.example/style.css\"><script src=\"/script.js\"></script></head><body style=\"margin:0\"><div id=\"paint\"></div><img src=\"/image.png\"></body>".to_vec(),
+                ),
+                Some("style.css") => (
+                    "text/css; charset=utf-8",
+                    b"#paint{display:block;width:100px;height:40px;background:#00ff00}".to_vec(),
+                ),
+                Some("title") => (
+                    "text/html; charset=utf-8",
+                    "<head><title>  Zorya &amp; Рарог </title></head><body>Document</body>".as_bytes().to_vec(),
+                ),
                 Some("scroll") => (
                     "text/html; charset=utf-8",
                     b"<div style=\"height:40px;background:#ff0000\"></div><div style=\"height:100px;background:#0000ff\"></div>".to_vec(),
@@ -2570,6 +2628,209 @@ mod tests {
             host.committed_document_authority(tab).unwrap(),
             Some(committed)
         );
+    }
+
+    #[test]
+    fn linked_stylesheet_uses_committed_authority_and_changes_paint() {
+        let tab = initial_tab();
+        let (mut host, stats) = engine_host_with_fixture(None);
+        host.create_view(tab).unwrap();
+        let navigation = host
+            .begin_navigation(tab, "https://same.example/stylesheet")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            host.poll_navigation(navigation).unwrap(),
+            EngineNavigationPoll::Committed { .. }
+        ));
+        let document = host.committed_document_authority(tab).unwrap().unwrap();
+        assert!(!host.has_pending_stylesheets());
+        let frame = host.begin_frame(tab).unwrap().unwrap();
+        let before = host
+            .render_frame(frame, Viewport::new(240, 96))
+            .unwrap()
+            .inner
+            .framebuffer
+            .to_rgba8();
+        host.complete_frame(frame).unwrap();
+        assert!(host.has_pending_stylesheets());
+        assert_eq!(stats.lock().unwrap().starts, 1);
+        assert_eq!(host.poll_stylesheets().unwrap(), None);
+        assert_eq!(stats.lock().unwrap().starts, 2);
+        assert_eq!(host.poll_stylesheets().unwrap(), Some(document));
+        assert!(!host.has_pending_stylesheets());
+        let frame = host.begin_frame(tab).unwrap().unwrap();
+        let after = host
+            .render_frame(frame, Viewport::new(240, 96))
+            .unwrap()
+            .inner
+            .framebuffer
+            .to_rgba8();
+        host.complete_frame(frame).unwrap();
+        assert_ne!(before, after);
+        assert!(after.chunks_exact(4).any(|pixel| pixel == [0, 255, 0, 255]));
+        assert_eq!(
+            host.committed_document_authority(tab).unwrap(),
+            Some(document)
+        );
+        assert!(!host.has_pending_stylesheets());
+        assert_eq!(stats.lock().unwrap().starts, 2);
+        assert_eq!(host.host.active_navigation_contexts(), 1);
+    }
+
+    #[test]
+    fn replacing_document_cancels_active_stylesheet_before_releasing_context() {
+        let tab = initial_tab();
+        let (mut host, stats) = engine_host_with_fixture(None);
+        host.create_view(tab).unwrap();
+        let navigation = host
+            .begin_navigation(tab, "https://same.example/stylesheet")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            host.poll_navigation(navigation).unwrap(),
+            EngineNavigationPoll::Committed { .. }
+        ));
+        let document = host.committed_document_authority(tab).unwrap().unwrap();
+        let frame = host.begin_frame(tab).unwrap().unwrap();
+        host.render_frame(frame, Viewport::new(240, 96)).unwrap();
+        host.complete_frame(frame).unwrap();
+        host.poll_stylesheets().unwrap();
+        assert!(host.has_pending_stylesheets());
+        let replacement = host
+            .begin_navigation(tab, "https://same.example/replacement")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            host.poll_navigation(replacement).unwrap(),
+            EngineNavigationPoll::Committed { .. }
+        ));
+        assert_eq!(stats.lock().unwrap().cancels, 1);
+        assert!(!host.has_pending_stylesheets());
+        assert_eq!(host.poll_stylesheets().unwrap(), None);
+        assert_ne!(
+            host.committed_document_authority(tab).unwrap(),
+            Some(document)
+        );
+        assert_eq!(host.host.active_navigation_contexts(), 1);
+    }
+
+    #[test]
+    fn local_document_replacement_retires_stylesheet_transport() {
+        let tab = initial_tab();
+        let (mut host, stats) = engine_host_with_fixture(None);
+        host.create_view(tab).unwrap();
+        let navigation = host
+            .begin_navigation(tab, "https://same.example/stylesheet")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            host.poll_navigation(navigation).unwrap(),
+            EngineNavigationPoll::Committed { .. }
+        ));
+        let frame = host.begin_frame(tab).unwrap().unwrap();
+        host.render_frame(frame, Viewport::new(240, 96)).unwrap();
+        host.complete_frame(frame).unwrap();
+        host.poll_stylesheets().unwrap();
+        assert!(host.has_pending_stylesheets());
+        host.load_local_html(tab, "<p>Local</p>").unwrap();
+        assert!(!host.has_pending_stylesheets());
+        assert_eq!(host.poll_stylesheets().unwrap(), None);
+        assert_eq!(stats.lock().unwrap().cancels, 1);
+        assert_eq!(host.host.active_navigation_contexts(), 0);
+        assert_eq!(host.committed_document_authority(tab).unwrap(), None);
+    }
+
+    #[test]
+    fn closing_view_retires_stylesheet_transport() {
+        let tab = initial_tab();
+        let (mut host, stats) = engine_host_with_fixture(None);
+        host.create_view(tab).unwrap();
+        let navigation = host
+            .begin_navigation(tab, "https://same.example/stylesheet")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            host.poll_navigation(navigation).unwrap(),
+            EngineNavigationPoll::Committed { .. }
+        ));
+        let frame = host.begin_frame(tab).unwrap().unwrap();
+        host.render_frame(frame, Viewport::new(240, 96)).unwrap();
+        host.complete_frame(frame).unwrap();
+        host.poll_stylesheets().unwrap();
+        assert!(host.has_pending_stylesheets());
+        assert!(host.close_view(tab).unwrap());
+        assert!(!host.has_pending_stylesheets());
+        assert_eq!(host.poll_stylesheets().unwrap(), None);
+        assert_eq!(stats.lock().unwrap().cancels, 1);
+        assert_eq!(host.host.active_navigation_contexts(), 0);
+    }
+
+    #[test]
+    fn stylesheet_transport_failure_keeps_document_and_does_not_retry() {
+        let tab = initial_tab();
+        let (mut host, stats) = engine_host_with_fixture(Some(2));
+        host.create_view(tab).unwrap();
+        let navigation = host
+            .begin_navigation(tab, "https://same.example/stylesheet")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            host.poll_navigation(navigation).unwrap(),
+            EngineNavigationPoll::Committed { .. }
+        ));
+        let document = host.committed_document_authority(tab).unwrap().unwrap();
+        let frame = host.begin_frame(tab).unwrap().unwrap();
+        host.render_frame(frame, Viewport::new(240, 96)).unwrap();
+        host.complete_frame(frame).unwrap();
+        host.poll_stylesheets().unwrap();
+        assert_eq!(host.poll_stylesheets().unwrap(), None);
+        assert!(!host.has_pending_stylesheets());
+        assert_eq!(
+            host.committed_document_authority(tab).unwrap(),
+            Some(document)
+        );
+        assert_eq!(stats.lock().unwrap().starts, 2);
+        assert_eq!(host.host.active_navigation_contexts(), 1);
+    }
+
+    #[test]
+    fn committed_title_is_observed_from_rarog_and_clears_on_replacement() {
+        let tab = initial_tab();
+        let (mut host, _) = engine_host_with_fixture(None);
+        host.create_view(tab).unwrap();
+        assert_eq!(host.committed_document_title(tab).unwrap(), None);
+        let request = host
+            .begin_navigation(tab, "https://same.example/title")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            host.poll_navigation(request).unwrap(),
+            EngineNavigationPoll::Committed { .. }
+        ));
+        assert_eq!(host.committed_document_title(tab).unwrap(), None);
+        let frame = host.begin_frame(tab).unwrap().unwrap();
+        host.render_frame(frame, Viewport::new(240, 96)).unwrap();
+        host.complete_frame(frame).unwrap();
+        assert_eq!(
+            host.committed_document_title(tab).unwrap().as_deref(),
+            Some("Zorya & Рарог")
+        );
+        let invalid = host
+            .begin_navigation(tab, "https://same.example/utf8-invalid")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            host.poll_navigation(invalid).unwrap(),
+            EngineNavigationPoll::Failed { .. }
+        ));
+        assert_eq!(
+            host.committed_document_title(tab).unwrap().as_deref(),
+            Some("Zorya & Рарог")
+        );
+        host.load_internal_page(tab, EngineInternalPage::Start)
+            .unwrap();
+        assert_eq!(host.committed_document_title(tab).unwrap(), None);
     }
 
     #[test]
