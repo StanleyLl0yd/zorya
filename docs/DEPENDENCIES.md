@@ -8,13 +8,13 @@ https://github.com/StanleyLl0yd/rarog
 
 The dependency is pinned to exact commit:
 
-`838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46`
+`95fe273552e5b54d69e3371056849581bf3606a6`
 
 `rarog-compositor`, `rarog-engine`, `rarog-fetch`, `rarog-host`, `rarog-types`, and `rarog-url` are portable integration dependencies. On Windows, Zorya additionally uses `rarog-compositor-wgpu` and `rarog-platform-windows` for the public GPU/presentation boundary. Every Rarog crate uses the same exact revision.
 
-Windows browser chrome directly uses the already resolved `wgpu 26.0.1`, `font-kit 0.14.3` and `pathfinder_geometry 0.5.1` packages. It shares the existing DX12 device and uses installed system fonts through safe APIs; no second GPU stack or separate browser-chrome font bundle is introduced. Rarog #361 now embeds DejaVu Sans Mono and DejaVu Sans for document glyph painting; the packager retains the exact nested LICENSE-DejaVu.txt from the resolved rarog-paint crate in the canonical license inventory and fails on incomplete bundled font evidence. The root lockfile edges must pass Cargo locked validation and the unchanged Windows license-inventory baseline.
+Windows browser chrome directly uses the already resolved `wgpu 31.0.1`, `font-kit 0.14.3` and `pathfinder_geometry 0.5.1` packages. It shares the existing DX12 device and uses installed system fonts through safe APIs; no second GPU stack or separate browser-chrome font bundle is introduced. Rarog #361 now embeds DejaVu Sans Mono and DejaVu Sans for document glyph painting; the packager retains the exact nested LICENSE-DejaVu.txt from the resolved rarog-paint crate in the canonical license inventory and fails on incomplete bundled font evidence. The root lockfile edges must pass Cargo locked validation and the unchanged Windows license-inventory baseline.
 
-The native Windows shell also uses exact `winit = 0.30.13` and `pollster = 0.4.0`, matching the supported Rarog host boundary used by Zorya. `winit` is restricted to the Windows platform adapter and does not become browser-model identity. Safe winit window-handle access is thread-affine on Windows, so Rarog native-surface creation/replacement is performed on the event-loop thread while GPU-device initialization stays on the worker. `pollster` is used only on the render worker, never to block the UI event loop.
+The native Windows shell also uses exact `winit = 0.30.13` and `pollster = 1.0.3`, matching the supported Rarog host boundary used by Zorya. `winit` is restricted to the Windows platform adapter and does not become browser-model identity. Safe winit window-handle access is thread-affine on Windows, so Rarog native-surface creation/replacement is performed on the event-loop thread while GPU-device initialization stays on the worker. `pollster` is used only on the render worker, never to block the UI event loop.
 
 Do not change any Rarog dependency to a floating main or branch dependency.
 
@@ -33,7 +33,13 @@ verification and reviewed Windows license inventory before merge. Clipboard rema
 
 Rarog #361 merged at `9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d`, replacing text placeholders with antialiased glyph outlines via the existing View/frame boundary. The engine includes DejaVu fonts and uses its OpenType shaper with skrifa and zeno. CSS family matching and proportional advances remain outside this bounded preview. Regenerate the lock from Cargo, review every resolved change and the Windows license inventory, and require upstream and downstream exact-main verification. Physical Windows acceptance remains separate; a distinct-pixel regression is not proof of readable native presentation.
 
-### 0.3.0 engine integration
+### Graphics integration candidate
+
+Rarog #320 requires Rust 1.87 and queue-based presentation. Resolve both gpu-allocator and wgpu-hal with windows 0.62.2. The lock also updates rustix to 1.1.6 for RUSTSEC-2026-0486.
+
+Windows [run 49573724043](https://github.com/StanleyLl0yd/zorya/actions/runs/49573724043), artifact 16894209725, produced 262 dependencies and 513 evidence files. Independent reconstruction reproduced the previous 251/490 baseline and the new TSV byte for byte (SHA-256 `41f0b630eae6a24b21fdb486899e7ce7b7aacb3b460c3956a44402929128be56`). The Windows graph removed 39 and added 50 package/version pairs. All 212 retained pairs had identical license declarations and evidence hashes. All 233 registry archives matched Cargo checksums. The 29 Rarog packages share the signed engine revision. New naga and wgpu crates include their own license texts.
+
+### Previous 0.3.0 engine integration
 
 All eight exact Rarog pins advance to `838ac707b523ef39c8e9ab2bc0ac4f0699d7ff46`, independently verified upstream. The Cargo-generated lock from run 49259449927 (artifact 16737379499) changes only the 29 Rarog source revisions and four dependency edges to already-resolved packages. No registry package version or package count changes. The Windows license inventory retains 252 dependencies and 491 evidence files; all 747 canonical lines match the prior reviewed manifest after normalizing the Rarog revision in 117 source identity rows. The reviewed digest changes from `644fab5ad113641a0d8f451a56ea128003d0970f22118be836f69447be4bf0c7` to `d50b91fb311f78a328196847fe93a1b308e5c8b747f7a6744033c3a6c51affcf`. Integration tests and full native qualification remain required. Web resource/script capabilities are not implicitly enabled by this dependency update.
 
@@ -55,7 +61,7 @@ The clipboard-win 5.5.0 registry archive was verified in run 49284667219 (artifa
 2. Confirm that the public embedder behavior used by Zorya remains compatible.
 3. Update the exact Git revision for every Rarog crate in `Cargo.toml`.
 4. Regenerate `Cargo.lock` and review the complete lockfile delta.
-5. Run Windows-primary, Linux-portability and Rust 1.85 checks.
+5. Run Windows-primary, Linux-portability and Rust 1.87 checks.
 6. Require Dependency Review and the repository security/supply-chain gates to pass for the dependency delta.
 7. Add focused integration coverage for any new or changed engine contract used by Zorya.
 

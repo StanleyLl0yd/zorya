@@ -3,7 +3,6 @@ use super::{
     HostControlErrorKind, NavigationContextCapability, NetworkOperationId, NetworkPoll, TabId,
 };
 use rarog_engine::{DocumentSubresourceError, DocumentSubresourceId, RequestDestination};
-use rarog_fetch::{RedirectMode, RequestMode, RequestDestination as FetchDestination};
 use std::time::{Duration, Instant};
 
 const STYLESHEET_TIMEOUT: Duration = Duration::from_secs(15);
@@ -99,15 +98,17 @@ impl EngineHost {
                     );
                     return match result {
                         Ok(applied) => Ok(applied.then_some(pending.document)),
-                        Err(error @ (DocumentSubresourceError::Render(_)
-                            | DocumentSubresourceError::UnexpectedDestination)) => {
-                            Err(EngineHostError::Navigation(error.to_string()))
-                        }
+                        Err(
+                            error @ (DocumentSubresourceError::Render(_)
+                            | DocumentSubresourceError::UnexpectedDestination),
+                        ) => Err(EngineHostError::Navigation(error.to_string())),
                         Err(_) => Ok(None),
                     };
                 }
                 Err(error) => {
-                    self.view_mut(tab)?.view.cancel_document_subresource(pending.resource);
+                    self.view_mut(tab)?
+                        .view
+                        .cancel_document_subresource(pending.resource);
                     if !matches!(error.kind, HostControlErrorKind::Fetch(_)) {
                         return Err(EngineHostError::Host(error.to_string()));
                     }
@@ -133,9 +134,12 @@ impl EngineHost {
             .stylesheets
             .pop_front()
             .expect("queued resource");
+        // Rarog owns Fetch policy; the transport projection retains only network fields.
         let destination = resource.destination();
         let (id, request) = resource.into_parts();
-        let snapshot = self.host.navigation_context(source.authority().rarog_navigation_context())
+        let snapshot = self
+            .host
+            .navigation_context(source.authority().rarog_navigation_context())
             .map_err(|error| EngineHostError::Host(error.to_string()))?;
         if snapshot.origin() != Some(source.origin())
             || destination != RequestDestination::Style
@@ -145,13 +149,14 @@ impl EngineHost {
             || request.url().password().is_some()
             || request.method().as_str() != "GET"
             || request.credentials() != CredentialsMode::Omit
-            || request.mode() != RequestMode::SameOrigin
-            || request.redirect() != RedirectMode::Error
-            || request.destination() != &FetchDestination::Style
             || request.body().is_some()
             || request.headers().values("authorization").next().is_some()
             || request.headers().values("cookie").next().is_some()
-            || request.headers().values("proxy-authorization").next().is_some()
+            || request
+                .headers()
+                .values("proxy-authorization")
+                .next()
+                .is_some()
             || request.max_response_body_bytes() > MAX_STYLESHEET_RESPONSE_BYTES
         {
             self.view_mut(tab)?.view.cancel_document_subresource(id);
@@ -163,9 +168,14 @@ impl EngineHost {
             .ok_or(EngineHostError::InconsistentNavigationState { tab })?;
         let capability = self
             .host
-            .grant_navigation_context_network_capability(source.authority().rarog_navigation_context())
+            .grant_navigation_context_network_capability(
+                source.authority().rarog_navigation_context(),
+            )
             .map_err(|error| EngineHostError::Host(error.to_string()))?;
-        match self.host.start_navigation_context_network_operation(capability, request, network) {
+        match self
+            .host
+            .start_navigation_context_network_operation(capability, request, network)
+        {
             Ok(operation) => {
                 self.pending_stylesheet = Some(PendingStylesheet {
                     document: source.authority(),
@@ -203,9 +213,14 @@ impl EngineHost {
         self.cancel_active_stylesheet(pending)
     }
 
-    fn cancel_active_stylesheet(&mut self, pending: PendingStylesheet) -> Result<(), EngineHostError> {
+    fn cancel_active_stylesheet(
+        &mut self,
+        pending: PendingStylesheet,
+    ) -> Result<(), EngineHostError> {
         let tab = pending.document.tab();
-        self.view_mut(tab)?.view.cancel_document_subresource(pending.resource);
+        self.view_mut(tab)?
+            .view
+            .cancel_document_subresource(pending.resource);
         self.pending_stylesheet = None;
         let cancel = match self.network.as_deref_mut() {
             Some(network) => self

@@ -313,13 +313,16 @@ mod tests {
             .intent()
             .id();
         assert_eq!(title(&app), None);
-        assert!(app.commit_navigation_with_title(
-            window,
-            tab,
-            stale,
-            "https://stale.example/",
-            Some("Stale".into()),
-        ).is_err());
+        assert!(
+            app.commit_navigation_with_title(
+                window,
+                tab,
+                stale,
+                "https://stale.example/",
+                Some("Stale".into()),
+            )
+            .is_err()
+        );
         app.fail_navigation(window, tab, next, "fixture").unwrap();
         assert_eq!(title(&app).as_deref(), Some("First page"));
 

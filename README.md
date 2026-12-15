@@ -78,7 +78,7 @@ Broader Unicode chrome rendering and dynamic title updates remain future work.
 Requirements:
 
 - Rust stable;
-- Rust 1.85 or newer;
+- Rust 1.87 or newer;
 - Windows 10/11 is the primary target.
 
     cargo check --locked

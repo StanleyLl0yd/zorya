@@ -861,7 +861,10 @@ impl EngineHost {
         if self.committed_document_authority(tab)?.is_none() {
             return Ok(None);
         }
-        Ok(self.views.get(&tab).and_then(|hosted| hosted.view.document_title()))
+        Ok(self
+            .views
+            .get(&tab)
+            .and_then(|hosted| hosted.view.document_title()))
     }
 
     pub fn committed_internal_page_authority(
@@ -1852,7 +1855,8 @@ mod tests {
             rarog_engine::RequestDestination::Font,
             rarog_engine::RequestDestination::Other,
         ] {
-            let request = ResourceRequest::new(BaseUrl::new("https://example.com/asset"), destination);
+            let request =
+                ResourceRequest::new(BaseUrl::new("https://example.com/asset"), destination);
             assert!(!policy.allow_resource_request(view, &request));
         }
         let local = ResourceRequest::new(
@@ -2664,7 +2668,10 @@ mod tests {
         host.complete_frame(frame).unwrap();
         assert_ne!(before, after);
         assert!(after.chunks_exact(4).any(|pixel| pixel == [0, 255, 0, 255]));
-        assert_eq!(host.committed_document_authority(tab).unwrap(), Some(document));
+        assert_eq!(
+            host.committed_document_authority(tab).unwrap(),
+            Some(document)
+        );
         assert!(!host.has_pending_stylesheets());
         assert_eq!(stats.lock().unwrap().starts, 2);
         assert_eq!(host.host.active_navigation_contexts(), 1);
@@ -2700,7 +2707,10 @@ mod tests {
         assert_eq!(stats.lock().unwrap().cancels, 1);
         assert!(!host.has_pending_stylesheets());
         assert_eq!(host.poll_stylesheets().unwrap(), None);
-        assert_ne!(host.committed_document_authority(tab).unwrap(), Some(document));
+        assert_ne!(
+            host.committed_document_authority(tab).unwrap(),
+            Some(document)
+        );
         assert_eq!(host.host.active_navigation_contexts(), 1);
     }
 
@@ -2749,7 +2759,10 @@ mod tests {
         host.poll_stylesheets().unwrap();
         assert_eq!(host.poll_stylesheets().unwrap(), None);
         assert!(!host.has_pending_stylesheets());
-        assert_eq!(host.committed_document_authority(tab).unwrap(), Some(document));
+        assert_eq!(
+            host.committed_document_authority(tab).unwrap(),
+            Some(document)
+        );
         assert_eq!(stats.lock().unwrap().starts, 2);
         assert_eq!(host.host.active_navigation_contexts(), 1);
     }
@@ -2784,7 +2797,8 @@ mod tests {
             host.committed_document_title(tab).unwrap().as_deref(),
             Some("Zorya & Рарог")
         );
-        host.load_internal_page(tab, EngineInternalPage::Start).unwrap();
+        host.load_internal_page(tab, EngineInternalPage::Start)
+            .unwrap();
         assert_eq!(host.committed_document_title(tab).unwrap(), None);
     }
 

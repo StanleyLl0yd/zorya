@@ -954,7 +954,10 @@ impl ChromeFrame {
                 .or_else(|| location.strip_prefix("http://"))
                 .unwrap_or(location);
             // The current chrome font is ASCII-only; retain a readable URL fallback.
-            let label = item.display_title().filter(|title| title.is_ascii()).unwrap_or(url_label);
+            let label = item
+                .display_title()
+                .filter(|title| title.is_ascii())
+                .unwrap_or(url_label);
             let label = clipped(label, slot_width.saturating_sub(12) as usize / CELL_WIDTH);
             add(
                 ChromeRect::new(66 + index as u32 * slot_width, 4, slot_width - 3, 26),
@@ -1854,8 +1857,12 @@ mod tests {
         let app = BrowserApp::bootstrap().unwrap();
         let window = app.windows().next().unwrap();
         let mut history = BrowsingHistorySnapshot::default();
-        for index in 0..8 {
-            let host = if index % 2 == 0 { "match" } else { "other" };
+        for index in 0u64..8 {
+            let host = if index.is_multiple_of(2) {
+                "match"
+            } else {
+                "other"
+            };
             history
                 .record_visit(index, format!("https://{host}.test/{index}"))
                 .unwrap();

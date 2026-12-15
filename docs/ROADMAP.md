@@ -77,7 +77,7 @@ Goal: establish a clean product repository and a reproducible Rarog dependency.
 
 - Rust application skeleton;
 - exact Rarog Git revision pin;
-- Windows-primary, Linux-portability and Rust 1.85 CI;
+- Windows-primary, Linux-portability and Rust 1.87 CI;
 - architecture, contribution, security and agent rules;
 - no duplicated Web-engine implementation.
 
@@ -108,7 +108,7 @@ The existing rarog-window binary remains a small engine reference host. Product 
 - stable-ID multi-tab create/close/reorder product model plus two-phase TabActivationId selection lifecycle, an identity/generation-bound neutral presentation handoff guard and presentation-aware active-tab close coordination; Windows redraws are generation-gated, native tab creation owns one Rarog View per stable TabId, keyboard activation and Ctrl+W close use a confirmed hidden-window neutral fallback, closed source Views are retired only after fallback presentation, and rapid A → B → C supersession is integration-tested with B already in flight and only C allowed to become the accepted target;
 - window-owned address bar edit/display model with stable TabId-bound raw submissions;
 - back/forward/reload/stop are wired from the Windows shell into exact tab/navigation worker targets; Stop uses an acknowledged exact Rarog cancellation before removing product loading state, and general HTTP(S) navigation uses the pinned Rarog Fetch/View contract with Host-owned context-scoped network authority and deterministic localhost commit/presentation coverage;
-- derived tab-strip chrome projects stable tab order, committed selection, pending activation target, per-tab loading and current browser display location without treating address-bar edit text as tab metadata; page-title observation remains blocked on a supported Rarog View title contract tracked in issue #18;
+- derived tab-strip chrome projects stable tab order, committed selection, pending activation target, per-tab loading and current browser display location without treating address-bar edit text as tab metadata; committed title observation uses the supported Rarog View contract with bounded safe display and URL fallback;
 - keyboard-first browser commands are modeled and atomically dispatched against committed active-tab identity, including new-tab creation, presentation-aware close, pending-aware tab cycling and navigation controls; Windows maps Ctrl+T, Ctrl+W, Ctrl+Tab/Ctrl+Shift+Tab, Alt+Left/Alt+Right and Ctrl+R to browser-owned commands, with Escape requesting exact Stop while loading; Web-content input dispatch remains separate and blocked on issue #16;
 - loading-state chrome is projected through a derived committed-tab snapshot with pending-navigation Reload/Stop state; native chrome rendering remains separate.
 
