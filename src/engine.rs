@@ -2179,6 +2179,18 @@ mod tests {
                     "text/css; charset=utf-8",
                     b"#paint{display:block;width:100px;height:40px;background:#00ff00}".to_vec(),
                 ),
+                Some("legacy-css") => (
+                    "text/html; charset=utf-8",
+                    b"<head><link rel='stylesheet' href='/legacy.css'></head><body style='margin:0'><div id='card' class='ready'></div></body>".to_vec(),
+                ),
+                Some("standards-css") => (
+                    "text/html; charset=utf-8",
+                    b"<!doctype html><head><link rel='stylesheet' href='/legacy.css'></head><body style='margin:0'><div id='card' class='ready'></div></body>".to_vec(),
+                ),
+                Some("legacy.css") => (
+                    "text/css; charset=utf-8",
+                    b"#CARD.Ready{display:block;width:100px;height:40px;background:#00ff00}".to_vec(),
+                ),
                 Some("title") => (
                     "text/html; charset=utf-8",
                     "<head><title>  Zorya &amp; Рарог </title></head><body>Document</body>".as_bytes().to_vec(),
@@ -2792,6 +2804,58 @@ mod tests {
         );
         assert_eq!(stats.lock().unwrap().starts, 2);
         assert_eq!(host.host.active_navigation_contexts(), 1);
+    }
+
+    #[test]
+    fn linked_css_respects_rarog_document_mode_across_navigation() {
+        let tab = initial_tab();
+        let (mut host, stats) = engine_host_with_fixture(None);
+        host.create_view(tab).unwrap();
+        let mut previous = None;
+
+        for (path, expected_green) in [
+            ("legacy-css", true),
+            ("standards-css", false),
+            ("legacy-css", true),
+        ] {
+            let location = format!("https://same.example/{path}");
+            let request = host.begin_navigation(tab, &location).unwrap().unwrap();
+            assert!(matches!(
+                host.poll_navigation(request).unwrap(),
+                EngineNavigationPoll::Committed { .. }
+            ));
+            let document = host.committed_document_authority(tab).unwrap().unwrap();
+            assert_ne!(previous, Some(document));
+            let frame = host.begin_frame(tab).unwrap().unwrap();
+            let before = host
+                .render_frame(frame, Viewport::new(240, 96))
+                .unwrap()
+                .inner
+                .framebuffer
+                .to_rgba8();
+            host.complete_frame(frame).unwrap();
+            assert!(!before.chunks_exact(4).any(|pixel| pixel == [0, 255, 0, 255]));
+            assert!(host.has_pending_stylesheets());
+            assert_eq!(host.poll_stylesheets().unwrap(), None);
+            assert_eq!(host.poll_stylesheets().unwrap(), Some(document));
+            let frame = host.begin_frame(tab).unwrap().unwrap();
+            let after = host
+                .render_frame(frame, Viewport::new(240, 96))
+                .unwrap()
+                .inner
+                .framebuffer
+                .to_rgba8();
+            host.complete_frame(frame).unwrap();
+            assert_eq!(
+                after.chunks_exact(4).any(|pixel| pixel == [0, 255, 0, 255]),
+                expected_green
+            );
+            assert_eq!(host.committed_document_authority(tab).unwrap(), Some(document));
+            assert_eq!(host.host.active_navigation_contexts(), 1);
+            assert!(!host.has_pending_stylesheets());
+            previous = Some(document);
+        }
+        assert_eq!(stats.lock().unwrap().starts, 6);
     }
 
     #[test]

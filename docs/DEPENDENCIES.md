@@ -8,7 +8,7 @@ https://github.com/StanleyLl0yd/rarog
 
 The dependency is pinned to exact commit:
 
-`95fe273552e5b54d69e3371056849581bf3606a6`
+`070bd56a2d01fa252cbd03414b3e7b320e3a8bdc`
 
 `rarog-compositor`, `rarog-engine`, `rarog-fetch`, `rarog-host`, `rarog-types`, and `rarog-url` are portable integration dependencies. On Windows, Zorya additionally uses `rarog-compositor-wgpu` and `rarog-platform-windows` for the public GPU/presentation boundary. Every Rarog crate uses the same exact revision.
 
@@ -59,6 +59,10 @@ The clipboard-win 5.5.0 registry archive was verified in run 49284667219 (artifa
 ### Compatible dependency resolution candidate
 
 Run 49611407324 resolved the full locked graph using Cargo's Rust 1.87 compatibility fallback. The generated lock blob `815e3bf9a70b7c93775f4c6add61466c7ccc9100` contains 376 records, with 95 added and 92 removed relative to the 373-record baseline. All 346 candidate registry entries matched registry checksums and were not yanked. Of these, 263 match the latest observed stable release and 83 remain older. The full inventory is retained in [#243](https://github.com/StanleyLl0yd/zorya/issues/243#issuecomment-7745223290). ICU 2.2 is compatible with the current MSRV; ICU 2.4 requires Rust 1.88. Actual Windows license evidence and incoming dependency constraints are collected in run 49613421040. The candidate must not be merged until the entire changed license inventory and remaining version deferrals have been reviewed, locked Cargo validation and the full qualification gates pass. This does not change the Rarog revision or introduce independent GPU-stack upgrades.
+
+### HTML document compatibility candidate
+
+Rarog #371 preserves the HTML tree builder's document mode and uses ASCII case-insensitive ID and class matching only in full quirks mode. Exact upstream revision `070bd56a2d01fa252cbd03414b3e7b320e3a8bdc` passed all six independent workflows (CI 49595959505, Security 49595959621, Security Audit 49595959495, Full Audit 49595959487, CodeQL 49595959493, Selected WPT 49595993578). No upstream manifest or lockfile changes. The candidate substitutes the new revision in all eight direct pins and all 29 resolved Rarog source identities of the Cargo-generated compatible registry graph. This is a staged source projection, not yet a Cargo-verified combined lock. Reconcile the PNG root dependency edge after #250 and require Cargo's actual locked graph, current license evidence and all native gates. The linked stylesheet fixture exercises legacy, standards and legacy replacement on one View, with actual paint and committed-context checks; it does not duplicate selector semantics in the browser.
 
 ### Upgrade procedure
 
