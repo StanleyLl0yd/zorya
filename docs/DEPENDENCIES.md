@@ -10,11 +10,13 @@ The dependency is pinned to exact commit:
 
 `95fe273552e5b54d69e3371056849581bf3606a6`
 
-`rarog-compositor`, `rarog-engine`, `rarog-fetch`, `rarog-host`, `rarog-types`, and `rarog-url` are portable integration dependencies. On Windows, Zorya additionally uses `rarog-compositor-wgpu` and `rarog-platform-windows` for the public GPU/presentation boundary. Every Rarog crate uses the same exact revision.
+`rarog-compositor`, `rarog-engine`, `rarog-fetch`, `rarog-host`, `rarog-resources`, `rarog-types`, and `rarog-url` are portable integration dependencies. On Windows, Zorya additionally uses `rarog-compositor-wgpu` and `rarog-platform-windows` for the public GPU/presentation boundary. Every Rarog crate uses the same exact revision.
 
 Windows browser chrome directly uses the already resolved `wgpu 31.0.1`, `font-kit 0.14.3` and `pathfinder_geometry 0.5.1` packages. It shares the existing DX12 device and uses installed system fonts through safe APIs; no second GPU stack or separate browser-chrome font bundle is introduced. Rarog #361 now embeds DejaVu Sans Mono and DejaVu Sans for document glyph painting; the packager retains the exact nested LICENSE-DejaVu.txt from the resolved rarog-paint crate in the canonical license inventory and fails on incomplete bundled font evidence. The root lockfile edges must pass Cargo locked validation and the unchanged Windows license-inventory baseline.
 
 The native Windows shell also uses exact `winit = 0.30.13` and `pollster = 1.0.3`, matching the supported Rarog host boundary used by Zorya. `winit` is restricted to the Windows platform adapter and does not become browser-model identity. Safe winit window-handle access is thread-affine on Windows, so Rarog native-surface creation/replacement is performed on the event-loop thread while GPU-device initialization stays on the worker. `pollster` is used only on the render worker, never to block the UI event loop.
+
+The bounded static PNG document-image adapter uses the existing locked png 0.17.16 and the already-resolved public rarog-resources crate; both are portable. No new package version is proposed. Require locked Cargo validation of the new root edge and the exact Windows inventory before integration.
 
 Do not change any Rarog dependency to a floating main or branch dependency.
 
