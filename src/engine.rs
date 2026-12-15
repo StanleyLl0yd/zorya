@@ -7,8 +7,9 @@ use crate::privileged_request::{
 use rarog_compositor::FrameCause;
 use rarog_engine::{
     BaseUrl, Engine, EngineError, FrameStatus, HostPolicy, NavigationCompletion,
-    NavigationId as RarogNavigationId, NavigationRequest, NavigationStart as RarogNavigationStart,
-    NavigationStartOutcome, ResourceRequest, View, ViewId, ViewOptions,
+    NavigationExchangeId, NavigationId as RarogNavigationId, NavigationProgress, NavigationRequest,
+    NavigationStart as RarogNavigationStart, NavigationStartOutcome, NavigationTransportRequest,
+    ResourceRequest, View, ViewId, ViewOptions,
 };
 use rarog_fetch::{
     CredentialsMode, FetchError, FetchLimits, FetchMethod, FetchRequest, HeaderList,
@@ -712,6 +713,7 @@ struct CommittedInternalPage {
 #[derive(Clone, Copy)]
 struct PendingHostedNavigation {
     navigation: RarogNavigationId,
+    exchange: NavigationExchangeId,
     context: NavigationContextId,
     capability: NavigationContextCapability,
     operation: NetworkOperationId,
@@ -1271,6 +1273,7 @@ impl EngineHost {
         start: RarogNavigationStart,
     ) -> Result<EngineNavigationRequest, EngineHostError> {
         let (transport, superseded) = start.into_parts();
+        let exchange = transport.exchange();
         let (navigation, network_request) = transport.into_parts();
 
         if let Some(superseded) = superseded {
@@ -1341,6 +1344,7 @@ impl EngineHost {
 
         self.view_mut(tab)?.pending_navigation = Some(PendingHostedNavigation {
             navigation,
+            exchange,
             context,
             capability,
             operation,
@@ -1381,12 +1385,18 @@ impl EngineHost {
                     return Err(EngineHostError::Host(error.to_string()));
                 }
 
-                let completion = self
+                let progress = self
                     .view_mut(request.tab)?
                     .view
-                    .complete_navigation(pending.navigation, response);
+                    .complete_navigation_exchange(pending.exchange, response);
+                let completion = match progress {
+                    NavigationProgress::Complete(completion) => completion,
+                    NavigationProgress::Follow(transport) => {
+                        return self.follow_hosted_navigation(request, pending, transport);
+                    }
+                };
                 let removed = self.take_pending_navigation(request)?;
-                if removed.map(|state| state.navigation) != Some(pending.navigation) {
+                if removed.map(|state| state.exchange) != Some(pending.exchange) {
                     return Err(EngineHostError::InconsistentNavigationState { tab: request.tab });
                 }
 
@@ -1428,9 +1438,9 @@ impl EngineHost {
                 let _ = self
                     .view_mut(request.tab)?
                     .view
-                    .cancel_navigation(pending.navigation);
+                    .cancel_navigation_exchange(pending.exchange);
                 let removed = self.take_pending_navigation(request)?;
-                if removed.map(|state| state.navigation) != Some(pending.navigation) {
+                if removed.map(|state| state.exchange) != Some(pending.exchange) {
                     return Err(EngineHostError::InconsistentNavigationState { tab: request.tab });
                 }
                 self.host
@@ -1447,6 +1457,69 @@ impl EngineHost {
         }
     }
 
+    fn follow_hosted_navigation(
+        &mut self,
+        request: EngineNavigationRequest,
+        pending: PendingHostedNavigation,
+        transport: NavigationTransportRequest,
+    ) -> Result<EngineNavigationPoll, EngineHostError> {
+        let exchange = transport.exchange();
+        let (navigation, network_request) = transport.into_parts();
+        let result = (|| {
+            if navigation != pending.navigation
+                || exchange == pending.exchange
+                || exchange.is_initial()
+            {
+                return Err(EngineHostError::InconsistentNavigationState { tab: request.tab });
+            }
+            // Only Rarog may authorize a follow-up; update the pending Host URL, not
+            // the previously committed context, and grant fresh exchange authority.
+            let snapshot = self
+                .host
+                .navigation_context(pending.context)
+                .map_err(|error| EngineHostError::Host(error.to_string()))?;
+            let origin = network_request
+                .url()
+                .origin()
+                .map_err(|error| EngineHostError::Navigation(error.to_string()))?;
+            if snapshot.origin() != Some(&origin) {
+                return Err(EngineHostError::InconsistentNavigationState { tab: request.tab });
+            }
+            self.host
+                .navigate_navigation_context(pending.context, network_request.url())
+                .map_err(|error| EngineHostError::Host(error.to_string()))?;
+            let capability = self
+                .host
+                .grant_navigation_context_network_capability(pending.context)
+                .map_err(|error| EngineHostError::Host(error.to_string()))?;
+            let network = self
+                .network
+                .as_deref_mut()
+                .ok_or(EngineHostError::InconsistentNavigationState { tab: request.tab })?;
+            let operation = self
+                .host
+                .start_navigation_context_network_operation(capability, network_request, network)
+                .map_err(|error| EngineHostError::Host(error.to_string()))?;
+            Ok(PendingHostedNavigation {
+                navigation,
+                exchange,
+                context: pending.context,
+                capability,
+                operation,
+            })
+        })();
+        match result {
+            Ok(next) => {
+                self.view_mut(request.tab)?.pending_navigation = Some(next);
+                Ok(EngineNavigationPoll::Pending)
+            }
+            Err(error) => {
+                self.abort_pending_navigation(request, pending);
+                Err(error)
+            }
+        }
+    }
+
     pub fn cancel_navigation(
         &mut self,
         request: EngineNavigationRequest,
@@ -1458,9 +1531,9 @@ impl EngineHost {
         let _ = self
             .view_mut(request.tab)?
             .view
-            .cancel_navigation(pending.navigation);
+            .cancel_navigation_exchange(pending.exchange);
         let removed = self.take_pending_navigation(request)?;
-        if removed.map(|state| state.navigation) != Some(pending.navigation) {
+        if removed.map(|state| state.exchange) != Some(pending.exchange) {
             return Err(EngineHostError::InconsistentNavigationState { tab: request.tab });
         }
         self.cancel_pending_authority(pending)?;
@@ -2029,7 +2102,29 @@ mod tests {
                 .requests
                 .remove(&ticket)
                 .ok_or_else(|| FetchError::network("unknown fixture ticket"))?;
-            let (content_type, body) = match request.url().as_str().rsplit('/').next() {
+            let path = request.url().as_str().rsplit('/').next();
+            let redirect = match path {
+                Some("redirect-first") => Some((302, "/redirect-second")),
+                Some("redirect-second") => Some((307, "/target")),
+                Some("redirect-loop") => Some((302, "/redirect-loop")),
+                Some("redirect-external") => Some((302, "https://other.example/target")),
+                _ => None,
+            };
+            if let Some((status, location)) = redirect {
+                let mut headers = HeaderList::default();
+                headers
+                    .append("location", location)
+                    .expect("fixture redirect");
+                return FetchResponse::try_new(
+                    Some(request.url().clone()),
+                    status,
+                    headers,
+                    Vec::new(),
+                    request.max_response_body_bytes(),
+                )
+                .map(NetworkPoll::Complete);
+            }
+            let (content_type, body) = match path {
                 Some("scroll") => (
                     "text/html; charset=utf-8",
                     b"<div style=\"height:40px;background:#ff0000\"></div><div style=\"height:100px;background:#0000ff\"></div>".to_vec(),
@@ -2265,6 +2360,216 @@ mod tests {
         );
         assert_eq!(stats.lock().unwrap().starts, 2);
         assert_eq!(host.host.active_navigation_contexts(), 0);
+    }
+
+    #[test]
+    fn redirect_exchanges_keep_intent_and_replace_only_pending_authority() {
+        let tab = initial_tab();
+        let (mut host, stats) = engine_host_with_fixture(None);
+        host.create_view(tab).unwrap();
+        let original = host
+            .begin_navigation(tab, "https://same.example/original")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            host.poll_navigation(original).unwrap(),
+            EngineNavigationPoll::Committed { .. }
+        ));
+        let committed = host.committed_document_authority(tab).unwrap().unwrap();
+        let request = host
+            .begin_navigation(tab, "https://same.example/redirect-first")
+            .unwrap()
+            .unwrap();
+        let mut previous = host.pending_navigation_for(request).unwrap().unwrap();
+        assert!(previous.exchange.is_initial());
+        for path in ["redirect-second", "target"] {
+            assert_eq!(
+                host.poll_navigation(request).unwrap(),
+                EngineNavigationPoll::Pending
+            );
+            let current = host.pending_navigation_for(request).unwrap().unwrap();
+            assert_eq!(current.navigation, previous.navigation);
+            assert_eq!(current.context, previous.context);
+            assert_ne!(current.exchange, previous.exchange);
+            assert_ne!(current.capability, previous.capability);
+            assert_ne!(current.operation, previous.operation);
+            assert_eq!(
+                host.host
+                    .navigation_context(current.context)
+                    .unwrap()
+                    .url()
+                    .map(WebUrl::as_str),
+                Some(format!("https://same.example/{path}").as_str())
+            );
+            assert_eq!(
+                host.committed_document_authority(tab).unwrap(),
+                Some(committed)
+            );
+            assert_eq!(host.host.active_navigation_contexts(), 2);
+            previous = current;
+        }
+        assert!(matches!(
+            host.poll_navigation(request).unwrap(),
+            EngineNavigationPoll::Committed { location, status: 200, .. }
+                if location == "https://same.example/target"
+        ));
+        assert_eq!(stats.lock().unwrap().starts, 4);
+        assert_eq!(host.host.active_navigation_contexts(), 1);
+        assert_ne!(
+            host.committed_document_authority(tab).unwrap(),
+            Some(committed)
+        );
+        assert_eq!(
+            host.poll_navigation(request).unwrap(),
+            EngineNavigationPoll::Stale
+        );
+    }
+
+    #[test]
+    fn rejected_redirects_and_cancelled_followup_preserve_committed_document() {
+        let tab = initial_tab();
+        let (mut host, stats) = engine_host_with_fixture(None);
+        host.create_view(tab).unwrap();
+        let original = host
+            .begin_navigation(tab, "https://same.example/original")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            host.poll_navigation(original).unwrap(),
+            EngineNavigationPoll::Committed { .. }
+        ));
+        let committed = host.committed_document_authority(tab).unwrap().unwrap();
+        for (path, error) in [
+            ("redirect-loop", "RedirectLoop"),
+            ("redirect-external", "RedirectBlocked"),
+        ] {
+            let request = host
+                .begin_navigation(tab, format!("https://same.example/{path}"))
+                .unwrap()
+                .unwrap();
+            let starts = stats.lock().unwrap().starts;
+            assert!(matches!(
+                host.poll_navigation(request).unwrap(),
+                EngineNavigationPoll::Failed { message }
+                    if message == format!("Document navigation failed: {error}")
+            ));
+            assert_eq!(stats.lock().unwrap().starts, starts);
+            assert_eq!(
+                host.committed_document_authority(tab).unwrap(),
+                Some(committed)
+            );
+            assert_eq!(host.host.active_navigation_contexts(), 1);
+        }
+        let request = host
+            .begin_navigation(tab, "https://same.example/redirect-first")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            host.poll_navigation(request).unwrap(),
+            EngineNavigationPoll::Pending
+        );
+        assert!(host.cancel_navigation(request).unwrap());
+        assert_eq!(stats.lock().unwrap().cancels, 1);
+        assert_eq!(
+            host.poll_navigation(request).unwrap(),
+            EngineNavigationPoll::Stale
+        );
+        assert_eq!(
+            host.committed_document_authority(tab).unwrap(),
+            Some(committed)
+        );
+        assert_eq!(host.host.active_navigation_contexts(), 1);
+    }
+
+    #[test]
+    fn followup_transport_failure_preserves_prior_committed_authority() {
+        let tab = initial_tab();
+        let (mut host, _) = engine_host_with_fixture(Some(3));
+        host.create_view(tab).unwrap();
+        let original = host
+            .begin_navigation(tab, "https://same.example/original")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            host.poll_navigation(original).unwrap(),
+            EngineNavigationPoll::Committed { .. }
+        ));
+        let committed = host.committed_document_authority(tab).unwrap().unwrap();
+        let request = host
+            .begin_navigation(tab, "https://same.example/redirect-first")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            host.poll_navigation(request).unwrap(),
+            EngineNavigationPoll::Pending
+        );
+        assert!(matches!(
+            host.poll_navigation(request).unwrap(),
+            EngineNavigationPoll::Failed { .. }
+        ));
+        assert_eq!(
+            host.committed_document_authority(tab).unwrap(),
+            Some(committed)
+        );
+        assert_eq!(host.host.active_navigation_contexts(), 1);
+        assert_eq!(
+            host.poll_navigation(request).unwrap(),
+            EngineNavigationPoll::Stale
+        );
+    }
+
+    #[test]
+    fn superseding_redirect_followup_retires_only_the_old_pending_context() {
+        let tab = initial_tab();
+        let (mut host, stats) = engine_host_with_fixture(None);
+        host.create_view(tab).unwrap();
+        let original = host
+            .begin_navigation(tab, "https://same.example/original")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            host.poll_navigation(original).unwrap(),
+            EngineNavigationPoll::Committed { .. }
+        ));
+        let committed = host.committed_document_authority(tab).unwrap().unwrap();
+        let redirect = host
+            .begin_navigation(tab, "https://same.example/redirect-first")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            host.poll_navigation(redirect).unwrap(),
+            EngineNavigationPoll::Pending
+        );
+        let old = host.pending_navigation_for(redirect).unwrap().unwrap();
+        assert!(!old.exchange.is_initial());
+        let replacement = host
+            .begin_navigation(tab, "https://same.example/replacement")
+            .unwrap()
+            .unwrap();
+        assert!(replacement.navigation_id() > redirect.navigation_id());
+        assert_eq!(stats.lock().unwrap().cancels, 1);
+        assert!(host.host.navigation_context(old.context).is_err());
+        assert_eq!(
+            host.poll_navigation(redirect).unwrap(),
+            EngineNavigationPoll::Stale
+        );
+        assert!(!host.cancel_navigation(redirect).unwrap());
+        assert_eq!(
+            host.committed_document_authority(tab).unwrap(),
+            Some(committed)
+        );
+        assert_eq!(host.host.active_navigation_contexts(), 2);
+        assert!(matches!(
+            host.poll_navigation(replacement).unwrap(),
+            EngineNavigationPoll::Committed { location, status: 200, .. }
+                if location == "https://same.example/replacement"
+        ));
+        assert_eq!(stats.lock().unwrap().starts, 4);
+        assert_eq!(host.host.active_navigation_contexts(), 1);
+        assert_ne!(
+            host.committed_document_authority(tab).unwrap(),
+            Some(committed)
+        );
     }
 
     #[test]
