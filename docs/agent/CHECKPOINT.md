@@ -1,5 +1,45 @@
 # Development checkpoint — 2026-12-15
 
+## Current release candidate preparation
+
+Live canonical qualification ledger: [#225](https://github.com/StanleyLl0yd/zorya/issues/225).
+Published v0.2.0 remains immutable; next release 0.3.0 is not published.
+
+- Signed protected main `0fea70b2c760a40edb709eedfcfac7ec417d2832` is the
+  AGENTS.md-only #251 integration. CI49620483132, Security49620483098,
+  CodeQL49620482919 and RC49620482995 all SUCCESS. Previous #249 main
+  816c6155 independently passed CI49610991583, Security49610991417,
+  CodeQL49610992549 and RC49610991464.
+- PNG #250 head60c4c462 passed all12 checks (CI49613094201,
+  Security49613093668, CodeQL49613093671, DependencyReview49613093759,
+  RC49613093683). Nonforce synchronized to new main, exact head
+  `0b03ad6474636b74feffce671d3ea60e1efd6328`, tree88b16eefb80ed6dce7c84a7870f07a3a947c745c.
+  Only AGENTS.md changed; new CI49627421840, Security49627421509,
+  CodeQL49627421498, DependencyReview49627421494, RC49627421502 pending
+  when recorded. Require all exact gates and protected squash.
+- Combined dependency candidate retains exact PNG plus #251 and Rarog #371
+  `070bd56a2d01fa252cbd03414b3e7b320e3a8bdc` (six upstream workflows PASS).
+  All nine direct pins, 29 resolved Rarog source identities and existing
+  376-record registry resolution prepared in 7e7a8243. New linked CSS
+  document-mode paint regression is not yet executed.
+- #243 diagnostic49613421040 resolved 376 packages and actual requirements
+  but failed license discovery for pathfinder_simd 0.5.7. No baseline waiver.
+  New read-only diagnostic49627667961 (HEAD2665940f) validates combined
+  locked graph, retains archive provenance, uses actual Cargo to resolve
+  previously reviewed 0.5.6 fallback, collects exact Windows license evidence
+  against unchanged baseline. Review results before accepting any lock/baseline.
+  All83 older records have actual parent requirements; PSL is pinned exactly
+  upstream, not independently updatable. Keep PNG 0.18 migration separate
+  unless explicitly qualified with actual source, graph and native tests.
+- Next: qualify and merge #250, review diagnostic fallback/manifest,
+  reconcile signed main into combined candidate, verify actual Cargo lock,
+  exact license review and complete full repository-wide prerelease audit
+  including second permissions/workflow review. Update version and packaged
+  README only with a coherent qualified release batch. Physical Win10/11
+  acceptance remains mandatory; no Web Clipboard or native clipboard bypass.
+
+## Prior candidate evidence
+
 ## Current baseline and continuation
 
 The release target is 0.3.0 interactive browsing. Published v0.2.0 is immutable.
