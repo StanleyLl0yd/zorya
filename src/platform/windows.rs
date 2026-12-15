@@ -12,7 +12,7 @@ use crate::branding::application_icon;
 use crate::engine::{
     EngineCommittedDocumentAuthority, EngineFrameCause, EngineFrameRequest, EngineHost,
     EngineInternalPage, EngineNavigationPoll, EngineNavigationRequest, MAX_ROOT_SCROLL_DELTA,
-    PreparedLinkNavigation, Viewport,
+    PNG_SMOKE_FIXTURE, PreparedLinkNavigation, Viewport,
 };
 use crate::recently_closed_tabs::RecentlyClosedTabs;
 use crate::{
@@ -36,6 +36,7 @@ use rarog_compositor::{
     CompositorBackend, FrameDecision, FramePlanner, FrameSubmission, SurfaceId, SurfaceSize,
 };
 use rarog_compositor_wgpu::WgpuCompositorBackend;
+use rarog_engine::RequestDestination;
 use rarog_platform_windows::{
     WindowsGpuDevice, WindowsGpuError, WindowsGpuSurface, WindowsSurfaceRecovery,
 };
@@ -223,9 +224,24 @@ fn spawn_http_smoke_server(
                 }
                 let body = if link_smoke && index == 0 {
                     r#"<head><title>Link source</title><link rel="stylesheet" href="/zorya-link.css"></head><body style="margin:0"><a href="/zorya-link-target">Next</a></body>"#
+                } else if link_smoke && index == 3 {
+                    r#"<title>HTTP target</title><main>Zorya real HTTP navigation</main><img src="/zorya-link.png">"#
                 } else {
                     HTTP_SMOKE_BODY
                 };
+                if link_smoke && index == 4 {
+                    if !request[..count].starts_with(b"GET /zorya-link.png HTTP/") {
+                        return;
+                    }
+                    let header = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        PNG_SMOKE_FIXTURE.len()
+                    );
+                    let _ = stream.write_all(header.as_bytes());
+                    let _ = stream.write_all(PNG_SMOKE_FIXTURE);
+                    let _ = stream.flush();
+                    continue;
+                }
                 if link_smoke && index == 1 {
                     if !request[..count].starts_with(b"GET /zorya-link.css HTTP/") {
                         return;
@@ -382,7 +398,7 @@ pub(crate) fn run_with_location(
         RunMode::ExitAfterRealHttpNavigation | RunMode::ExitAfterAddressNavigation
     ) {
         let reject_first = mode == RunMode::ExitAfterAddressNavigation;
-        let request_count = 4;
+        let request_count = if reject_first { 4 } else { 5 };
         Some(spawn_http_smoke_server(
             request_count,
             reject_first,
@@ -508,8 +524,8 @@ enum WorkerEvent {
         click: LinkClick,
         result: Result<bool, String>,
     },
-    StylesheetFinished {
-        result: Result<EngineCommittedDocumentAuthority, String>,
+    DocumentResourceFinished {
+        result: Result<(EngineCommittedDocumentAuthority, RequestDestination), String>,
     },
     NavigationFinished {
         target: WorkerNavigationTarget,
@@ -920,6 +936,7 @@ struct NativeShell {
     link_cancelled: bool,
     link_smoke_source: Option<EngineCommittedDocumentAuthority>,
     link_smoke_stylesheet_ready: bool,
+    link_smoke_image_ready: bool,
     link_smoke_target_rendered: Option<EngineCommittedDocumentAuthority>,
     scroll_smoke_pending: bool,
     library_smoke_stage: Option<LibrarySmokeStage>,
@@ -1036,6 +1053,7 @@ impl NativeShell {
             link_cancelled: false,
             link_smoke_source: None,
             link_smoke_stylesheet_ready: false,
+            link_smoke_image_ready: false,
             link_smoke_target_rendered: None,
             scroll_smoke_pending: false,
             library_smoke_stage: None,
@@ -6728,20 +6746,29 @@ impl NativeShell {
                     self.request_redraw();
                 }
             }
-            WorkerEvent::StylesheetFinished { result } => {
+            WorkerEvent::DocumentResourceFinished { result } => {
                 if self.shutdown_requested {
                     return;
                 }
                 match result {
-                    Ok(document) if self.presented_document == Some(document) => {
+                    Ok((document, destination)) if self.presented_document == Some(document) => {
                         self.cancel_link_input();
                         self.pending_scroll = None;
                         self.presented_document = None;
                         self.needs_redraw = true;
-                        if self.run_mode == RunMode::ExitAfterRealHttpNavigation
-                            && self.link_smoke_source.is_none()
-                        {
-                            self.link_smoke_stylesheet_ready = true;
+                        let smoke_resource = self.run_mode == RunMode::ExitAfterRealHttpNavigation
+                            && match destination {
+                                RequestDestination::Style if self.link_smoke_source.is_none() => {
+                                    self.link_smoke_stylesheet_ready = true;
+                                    true
+                                }
+                                RequestDestination::Image if self.link_smoke_source.is_some() => {
+                                    self.link_smoke_image_ready = true;
+                                    true
+                                }
+                                _ => false,
+                            };
+                        if smoke_resource {
                             self.http_smoke_frame = None;
                             if let Err(error) = self.dispatch_http_smoke_frame() {
                                 self.fail(event_loop, error);
@@ -6751,9 +6778,10 @@ impl NativeShell {
                         }
                     }
                     Ok(_) => {}
-                    Err(error) => {
-                        self.fail(event_loop, format!("stylesheet lifecycle failed: {error}"))
-                    }
+                    Err(error) => self.fail(
+                        event_loop,
+                        format!("document resource lifecycle failed: {error}"),
+                    ),
                 }
             }
             WorkerEvent::NavigationFinished { target, outcome } => {
@@ -7262,6 +7290,9 @@ impl NativeShell {
                                     }
                                 } else if self.run_mode == RunMode::ExitAfterRealHttpNavigation {
                                     if let Some(previous) = self.link_smoke_source {
+                                        if !self.link_smoke_image_ready {
+                                            return;
+                                        }
                                         if info.rendered
                                             && self
                                                 .presented_document
@@ -8135,19 +8166,19 @@ fn render_worker_main(
     }
 
     loop {
-        let command = if worker.has_pending_navigation() || worker.engine.has_pending_stylesheets()
-        {
-            match receiver.recv_timeout(NAVIGATION_POLL_INTERVAL) {
-                Ok(command) => Some(command),
-                Err(RecvTimeoutError::Timeout) => None,
-                Err(RecvTimeoutError::Disconnected) => return,
-            }
-        } else {
-            match receiver.recv() {
-                Ok(command) => Some(command),
-                Err(_) => return,
-            }
-        };
+        let command =
+            if worker.has_pending_navigation() || worker.engine.has_pending_document_resources() {
+                match receiver.recv_timeout(NAVIGATION_POLL_INTERVAL) {
+                    Ok(command) => Some(command),
+                    Err(RecvTimeoutError::Timeout) => None,
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
+            } else {
+                match receiver.recv() {
+                    Ok(command) => Some(command),
+                    Err(_) => return,
+                }
+            };
 
         if cancellation.is_cancelled() {
             return;
@@ -8319,19 +8350,19 @@ fn render_worker_main(
                 return;
             }
         }
-        let result = match worker.engine.poll_stylesheets() {
-            Ok(Some(document)) => {
+        let result = match worker.engine.poll_document_resources() {
+            Ok(Some((document, destination))) => {
                 if document.tab() == worker.tab {
                     worker.last_viewport = None;
                 }
-                Some(Ok(document))
+                Some(Ok((document, destination)))
             }
             Ok(None) => None,
             Err(error) => Some(Err(error.to_string())),
         };
         if let Some(result) = result
             && proxy
-                .send_event(WorkerEvent::StylesheetFinished { result })
+                .send_event(WorkerEvent::DocumentResourceFinished { result })
                 .is_err()
         {
             return;

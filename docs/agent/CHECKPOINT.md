@@ -1,4 +1,41 @@
-# Development checkpoint — 2026-12-08
+# Development checkpoint — 2026-12-15
+
+## Current baseline and continuation
+
+The release target is 0.3.0 interactive browsing. Published v0.2.0 is immutable.
+Use [issue #225](https://github.com/StanleyLl0yd/zorya/issues/225) as the live
+qualification ledger; reconcile actual GitHub state before resuming.
+
+- Protected signed main `816c6155f59481685f47d5adc73bfc35ae1df59e`, tree
+  `f0b2c8bdf34149460dcdc971d6a67ce82e5c49e5`: #249 integrated by expected-head
+  squash from `9cd9615d9080b0db025a73ace758a6e780090973`. All 12 checks passed:
+  CI 49608931691 (449 Windows and 420 Linux library tests, native debug smokes,
+  MSRV 1.87), Security 49608931728, CodeQL 49608931687, Dependency Review
+  49608931982, RC 49608931675. Independent main CI 49610991583, Security
+  49610991417, CodeQL 49610992549 and RC 49610991464 pending when recorded.
+  Titles are observed only after Rarog rendering, with exact committed navigation
+  identity. Same-origin linked UTF-8 CSS loads through the bounded public View API.
+- Previous main `c46ca1abfa72f31334fd79d4eeca096eee8bfba9` (#248) independently
+  passed CI 49606544273, Security 49606544319, CodeQL 49606544447 and RC 49606544328.
+  Exact Rarog pin `95fe273552e5b54d69e3371056849581bf3606a6`, wgpu/naga 31.0.1,
+  Rust 1.87; reviewed Windows inventory 262 dependencies, 513 evidence files,
+  SHA-256 `41f0b630eae6a24b21fdb486899e7ce7b7aacb3b460c3956a44402929128be56`.
+- Active candidate on `feature/document-png-images`: bounded same-origin static PNG
+  loading via public Rarog Image destination and decoder callback, existing
+  png 0.17.16 and already-resolved rarog-resources at the same pin. One additional
+  direct lock edge, no version change. Require actual locked Cargo verification,
+  portable decoder/pixel/lifetime tests, native PNG smoke, all protected checks
+  and exact Windows license inventory. No claim of successful qualification yet.
+- Complete #243 dependency modernization and the current full repository-wide
+  prerelease audit #225, including the mandatory second workflow/dependency/release
+  permission review. Physical Windows 10/11 acceptance is outstanding.
+  Keep Z4 Clipboard deny-only (#202/#203, upstream Rarog #352); native address
+  clipboard #231 remains blocked by the upstream bounded adapter. Do not edit
+  Rarog without authorization or waive release requirements.
+
+## Historical checkpoint (2026-12-08 and earlier)
+
+The sections below retain historical evidence, not the current branch or release state.
 
 ## Objective
 Next usable Technical Preview. Z4 remains open; unrelated safe product work may proceed.

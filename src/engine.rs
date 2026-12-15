@@ -28,8 +28,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(any(target_os = "windows", test))]
 pub(crate) const MAX_ROOT_SCROLL_DELTA: f32 = 4096.0;
 
-mod stylesheets;
-use stylesheets::PendingStylesheet;
+mod document_resources;
+mod image_decode;
+use document_resources::PendingDocumentResource;
+#[cfg(any(test, target_os = "windows"))]
+pub(crate) use image_decode::PNG_SMOKE_FIXTURE;
 
 static NEXT_ENGINE_HOST_INSTANCE: AtomicU64 = AtomicU64::new(1);
 const START_INTERNAL_PAGE_SOURCE: &str = include_str!("../assets/z1-start.html");
@@ -729,7 +732,8 @@ struct HostedView {
     committed_internal_page: Option<CommittedInternalPage>,
     pending_navigation: Option<PendingHostedNavigation>,
     prepared_link: Option<RarogNavigationStart>,
-    stylesheets: VecDeque<rarog_engine::DocumentSubresource>,
+    document_resources: VecDeque<rarog_engine::DocumentSubresource>,
+    image_pixels: u64,
 }
 
 struct ZoryaHostPolicy;
@@ -741,9 +745,11 @@ impl HostPolicy for ZoryaHostPolicy {
     }
 
     fn allow_resource_request(&self, _view: ViewId, request: &ResourceRequest) -> bool {
-        request.destination == rarog_engine::RequestDestination::Style
-            && WebUrl::parse(request.url.as_str())
-                .is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
+        matches!(
+            request.destination,
+            rarog_engine::RequestDestination::Style | rarog_engine::RequestDestination::Image
+        ) && WebUrl::parse(request.url.as_str())
+            .is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
     }
 }
 
@@ -753,7 +759,7 @@ pub struct EngineHost {
     host: HostControlPlane,
     network: Option<Box<dyn NetworkCapability>>,
     views: BTreeMap<TabId, HostedView>,
-    pending_stylesheet: Option<PendingStylesheet>,
+    pending_document_resource: Option<PendingDocumentResource>,
     next_view_generation: u64,
     next_internal_document_token: u64,
 }
@@ -772,7 +778,7 @@ impl EngineHost {
                 .map_err(|error| EngineHostError::Host(error.to_string()))?,
             network,
             views: BTreeMap::new(),
-            pending_stylesheet: None,
+            pending_document_resource: None,
             next_view_generation: 1,
             next_internal_document_token: 1,
         })
@@ -794,7 +800,8 @@ impl EngineHost {
                 committed_internal_page: None,
                 pending_navigation: None,
                 prepared_link: None,
-                stylesheets: VecDeque::new(),
+                document_resources: VecDeque::new(),
+                image_pixels: 0,
             },
         );
         Ok(())
@@ -804,7 +811,7 @@ impl EngineHost {
         if !self.views.contains_key(&tab) {
             return Ok(false);
         }
-        let resources = self.cancel_stylesheets(tab);
+        let resources = self.cancel_document_resources(tab);
         let hosted = self.views.remove(&tab).expect("validated view");
         let cleanup =
             self.cleanup_navigation_authority(hosted.pending_navigation, hosted.committed_context);
@@ -1113,10 +1120,11 @@ impl EngineHost {
         tab: TabId,
         source: impl Into<String>,
     ) -> Result<(), EngineHostError> {
-        self.cancel_stylesheets(tab)?;
+        self.cancel_document_resources(tab)?;
         let (pending, committed) = {
             let hosted = self.view_mut(tab)?;
             hosted.view.load_html(source, BaseUrl::about_blank())?;
+            hosted.image_pixels = 0;
             hosted.prepared_link = None;
             hosted.committed_internal_page = None;
             (
@@ -1135,12 +1143,13 @@ impl EngineHost {
         page: EngineInternalPage,
     ) -> Result<EngineCommittedInternalPageAuthority, EngineHostError> {
         let document = self.allocate_internal_document_token()?;
-        self.cancel_stylesheets(tab)?;
+        self.cancel_document_resources(tab)?;
         let (generation, pending, committed) = {
             let hosted = self.view_mut(tab)?;
             hosted
                 .view
                 .load_html(page.source(), BaseUrl::about_blank())?;
+            hosted.image_pixels = 0;
             hosted.prepared_link = None;
             hosted.committed_internal_page = None;
             (
@@ -1431,10 +1440,11 @@ impl EngineHost {
 
                 match completion {
                     NavigationCompletion::Committed(commit) => {
-                        let resources = self.cancel_stylesheets(request.tab);
+                        let resources = self.cancel_document_resources(request.tab);
                         let previous = {
                             let hosted = self.view_mut(request.tab)?;
                             hosted.committed_internal_page = None;
+                            hosted.image_pixels = 0;
                             hosted.committed_context.replace(pending.context)
                         };
                         if let Some(previous) = previous {
@@ -1644,7 +1654,7 @@ impl EngineHost {
             .active_frame_request()
             .expect("validated frame request remains active");
         hosted.view.complete_frame_request(active)?;
-        self.discover_stylesheets(request.tab)
+        self.discover_document_resources(request.tab)
     }
 
     pub fn discard_frame(&mut self, request: EngineFrameRequest) -> Result<(), EngineHostError> {
@@ -1824,7 +1834,7 @@ mod tests {
     }
 
     #[test]
-    fn product_host_policy_allows_only_http_https_and_stylesheets() {
+    fn product_host_policy_allows_only_http_https_styles_and_images() {
         let policy = ZoryaHostPolicy;
         let view = ViewId(1);
 
@@ -1850,9 +1860,13 @@ mod tests {
             rarog_engine::RequestDestination::Style,
         );
         assert!(policy.allow_resource_request(view, &resource));
+        let image = ResourceRequest::new(
+            BaseUrl::new("https://example.com/image.png"),
+            rarog_engine::RequestDestination::Image,
+        );
+        assert!(policy.allow_resource_request(view, &image));
         for destination in [
             rarog_engine::RequestDestination::Script,
-            rarog_engine::RequestDestination::Image,
             rarog_engine::RequestDestination::Font,
             rarog_engine::RequestDestination::Other,
         ] {
@@ -2173,8 +2187,14 @@ mod tests {
             let (content_type, body) = match path {
                 Some("stylesheet") => (
                     "text/html; charset=utf-8",
-                    b"<head><link rel=\"stylesheet\" href=\"/style.css\"><link rel=\"stylesheet\" href=\"https://other.example/style.css\"><script src=\"/script.js\"></script></head><body style=\"margin:0\"><div id=\"paint\"></div><img src=\"/image.png\"></body>".to_vec(),
+                    b"<head><link rel=\"stylesheet\" href=\"/style.css\"><link rel=\"stylesheet\" href=\"https://other.example/style.css\"><script src=\"/script.js\"></script></head><body style=\"margin:0\"><div id=\"paint\"></div><img src=\"https://other.example/image.png\"></body>".to_vec(),
                 ),
+                Some("image-document") => (
+                    "text/html; charset=utf-8",
+                    b"<body style=\"margin:0\"><img src=\"/image.png\"><img src=\"https://other.example/image.png\"><img src=\"/bad-image.png\"></body>".to_vec(),
+                ),
+                Some("image.png") => ("image/png", PNG_SMOKE_FIXTURE.to_vec()),
+                Some("bad-image.png") => ("image/png", b"not a PNG".to_vec()),
                 Some("style.css") => (
                     "text/css; charset=utf-8",
                     b"#paint{display:block;width:100px;height:40px;background:#00ff00}".to_vec(),
@@ -2656,7 +2676,7 @@ mod tests {
             EngineNavigationPoll::Committed { .. }
         ));
         let document = host.committed_document_authority(tab).unwrap().unwrap();
-        assert!(!host.has_pending_stylesheets());
+        assert!(!host.has_pending_document_resources());
         let frame = host.begin_frame(tab).unwrap().unwrap();
         let before = host
             .render_frame(frame, Viewport::new(240, 96))
@@ -2665,12 +2685,15 @@ mod tests {
             .framebuffer
             .to_rgba8();
         host.complete_frame(frame).unwrap();
-        assert!(host.has_pending_stylesheets());
+        assert!(host.has_pending_document_resources());
         assert_eq!(stats.lock().unwrap().starts, 1);
-        assert_eq!(host.poll_stylesheets().unwrap(), None);
+        assert_eq!(host.poll_document_resources().unwrap(), None);
         assert_eq!(stats.lock().unwrap().starts, 2);
-        assert_eq!(host.poll_stylesheets().unwrap(), Some(document));
-        assert!(!host.has_pending_stylesheets());
+        assert_eq!(
+            host.poll_document_resources().unwrap(),
+            Some((document, rarog_engine::RequestDestination::Style))
+        );
+        assert!(!host.has_pending_document_resources());
         let frame = host.begin_frame(tab).unwrap().unwrap();
         let after = host
             .render_frame(frame, Viewport::new(240, 96))
@@ -2685,9 +2708,63 @@ mod tests {
             host.committed_document_authority(tab).unwrap(),
             Some(document)
         );
-        assert!(!host.has_pending_stylesheets());
+        assert!(!host.has_pending_document_resources());
         assert_eq!(stats.lock().unwrap().starts, 2);
         assert_eq!(host.host.active_navigation_contexts(), 1);
+    }
+
+    #[test]
+    fn linked_png_changes_paint_and_releases_budget_on_replacement() {
+        let tab = initial_tab();
+        let (mut host, stats) = engine_host_with_fixture(None);
+        host.create_view(tab).unwrap();
+        let navigation = host
+            .begin_navigation(tab, "https://same.example/image-document")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            host.poll_navigation(navigation).unwrap(),
+            EngineNavigationPoll::Committed { .. }
+        ));
+        let document = host.committed_document_authority(tab).unwrap().unwrap();
+        let frame = host.begin_frame(tab).unwrap().unwrap();
+        let before = host
+            .render_frame(frame, Viewport::new(240, 96))
+            .unwrap()
+            .inner
+            .framebuffer
+            .to_rgba8();
+        host.complete_frame(frame).unwrap();
+        assert_eq!(host.poll_document_resources().unwrap(), None);
+        assert_eq!(
+            host.poll_document_resources().unwrap(),
+            Some((document, rarog_engine::RequestDestination::Image))
+        );
+        assert_eq!(host.views.get(&tab).unwrap().image_pixels, 4);
+        assert_eq!(host.poll_document_resources().unwrap(), None);
+        assert_eq!(host.poll_document_resources().unwrap(), None);
+        assert!(!host.has_pending_document_resources());
+        assert_eq!(stats.lock().unwrap().starts, 3);
+        assert_eq!(host.views.get(&tab).unwrap().image_pixels, 4);
+
+        let frame = host.begin_frame(tab).unwrap().unwrap();
+        let after = host
+            .render_frame(frame, Viewport::new(240, 96))
+            .unwrap()
+            .inner
+            .framebuffer
+            .to_rgba8();
+        host.complete_frame(frame).unwrap();
+        assert_ne!(before, after);
+        assert!(
+            after
+                .chunks_exact(4)
+                .any(|pixel| pixel == [17, 119, 231, 255])
+        );
+        host.load_internal_page(tab, EngineInternalPage::Start)
+            .unwrap();
+        assert_eq!(host.views.get(&tab).unwrap().image_pixels, 0);
+        assert!(!host.has_pending_document_resources());
     }
 
     #[test]
@@ -2707,8 +2784,8 @@ mod tests {
         let frame = host.begin_frame(tab).unwrap().unwrap();
         host.render_frame(frame, Viewport::new(240, 96)).unwrap();
         host.complete_frame(frame).unwrap();
-        host.poll_stylesheets().unwrap();
-        assert!(host.has_pending_stylesheets());
+        host.poll_document_resources().unwrap();
+        assert!(host.has_pending_document_resources());
         let replacement = host
             .begin_navigation(tab, "https://same.example/replacement")
             .unwrap()
@@ -2718,8 +2795,8 @@ mod tests {
             EngineNavigationPoll::Committed { .. }
         ));
         assert_eq!(stats.lock().unwrap().cancels, 1);
-        assert!(!host.has_pending_stylesheets());
-        assert_eq!(host.poll_stylesheets().unwrap(), None);
+        assert!(!host.has_pending_document_resources());
+        assert_eq!(host.poll_document_resources().unwrap(), None);
         assert_ne!(
             host.committed_document_authority(tab).unwrap(),
             Some(document)
@@ -2743,11 +2820,11 @@ mod tests {
         let frame = host.begin_frame(tab).unwrap().unwrap();
         host.render_frame(frame, Viewport::new(240, 96)).unwrap();
         host.complete_frame(frame).unwrap();
-        host.poll_stylesheets().unwrap();
-        assert!(host.has_pending_stylesheets());
+        host.poll_document_resources().unwrap();
+        assert!(host.has_pending_document_resources());
         host.load_local_html(tab, "<p>Local</p>").unwrap();
-        assert!(!host.has_pending_stylesheets());
-        assert_eq!(host.poll_stylesheets().unwrap(), None);
+        assert!(!host.has_pending_document_resources());
+        assert_eq!(host.poll_document_resources().unwrap(), None);
         assert_eq!(stats.lock().unwrap().cancels, 1);
         assert_eq!(host.host.active_navigation_contexts(), 0);
         assert_eq!(host.committed_document_authority(tab).unwrap(), None);
@@ -2769,11 +2846,11 @@ mod tests {
         let frame = host.begin_frame(tab).unwrap().unwrap();
         host.render_frame(frame, Viewport::new(240, 96)).unwrap();
         host.complete_frame(frame).unwrap();
-        host.poll_stylesheets().unwrap();
-        assert!(host.has_pending_stylesheets());
+        host.poll_document_resources().unwrap();
+        assert!(host.has_pending_document_resources());
         assert!(host.close_view(tab).unwrap());
-        assert!(!host.has_pending_stylesheets());
-        assert_eq!(host.poll_stylesheets().unwrap(), None);
+        assert!(!host.has_pending_document_resources());
+        assert_eq!(host.poll_document_resources().unwrap(), None);
         assert_eq!(stats.lock().unwrap().cancels, 1);
         assert_eq!(host.host.active_navigation_contexts(), 0);
     }
@@ -2795,9 +2872,9 @@ mod tests {
         let frame = host.begin_frame(tab).unwrap().unwrap();
         host.render_frame(frame, Viewport::new(240, 96)).unwrap();
         host.complete_frame(frame).unwrap();
-        host.poll_stylesheets().unwrap();
-        assert_eq!(host.poll_stylesheets().unwrap(), None);
-        assert!(!host.has_pending_stylesheets());
+        host.poll_document_resources().unwrap();
+        assert_eq!(host.poll_document_resources().unwrap(), None);
+        assert!(!host.has_pending_document_resources());
         assert_eq!(
             host.committed_document_authority(tab).unwrap(),
             Some(document)
@@ -2835,9 +2912,12 @@ mod tests {
                 .to_rgba8();
             host.complete_frame(frame).unwrap();
             assert!(!before.chunks_exact(4).any(|pixel| pixel == [0, 255, 0, 255]));
-            assert!(host.has_pending_stylesheets());
-            assert_eq!(host.poll_stylesheets().unwrap(), None);
-            assert_eq!(host.poll_stylesheets().unwrap(), Some(document));
+            assert!(host.has_pending_document_resources());
+            assert_eq!(host.poll_document_resources().unwrap(), None);
+            assert_eq!(
+                host.poll_document_resources().unwrap(),
+                Some((document, rarog_engine::RequestDestination::Style))
+            );
             let frame = host.begin_frame(tab).unwrap().unwrap();
             let after = host
                 .render_frame(frame, Viewport::new(240, 96))
@@ -2850,9 +2930,12 @@ mod tests {
                 after.chunks_exact(4).any(|pixel| pixel == [0, 255, 0, 255]),
                 expected_green
             );
-            assert_eq!(host.committed_document_authority(tab).unwrap(), Some(document));
+            assert_eq!(
+                host.committed_document_authority(tab).unwrap(),
+                Some(document)
+            );
             assert_eq!(host.host.active_navigation_contexts(), 1);
-            assert!(!host.has_pending_stylesheets());
+            assert!(!host.has_pending_document_resources());
             previous = Some(document);
         }
         assert_eq!(stats.lock().unwrap().starts, 6);
