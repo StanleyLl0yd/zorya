@@ -2,7 +2,8 @@ use super::{
     CredentialsMode, EngineCommittedDocumentAuthority, EngineHost, EngineHostError,
     HostControlErrorKind, NavigationContextCapability, NetworkOperationId, NetworkPoll, TabId,
 };
-use rarog_engine::{DocumentSubresourceId, RequestDestination};
+use rarog_engine::{DocumentSubresourceError, DocumentSubresourceId, RequestDestination};
+use rarog_fetch::{RedirectMode, RequestMode, RequestDestination as FetchDestination};
 use std::time::{Duration, Instant};
 
 const STYLESHEET_TIMEOUT: Duration = Duration::from_secs(15);
@@ -91,12 +92,19 @@ impl EngineHost {
                 .map_err(|error| EngineHostError::Host(error.to_string()))?;
             match poll {
                 Ok(NetworkPoll::Complete(response)) => {
-                    let applied = self
-                        .view_mut(tab)?
-                        .view
-                        .complete_document_subresource(pending.resource, response, |_, _, _| None)
-                        .unwrap_or(false);
-                    return Ok(applied.then_some(pending.document));
+                    let result = self.view_mut(tab)?.view.complete_document_subresource(
+                        pending.resource,
+                        response,
+                        |_, _, _| None,
+                    );
+                    return match result {
+                        Ok(applied) => Ok(applied.then_some(pending.document)),
+                        Err(error @ (DocumentSubresourceError::Render(_)
+                            | DocumentSubresourceError::UnexpectedDestination)) => {
+                            Err(EngineHostError::Navigation(error.to_string()))
+                        }
+                        Err(_) => Ok(None),
+                    };
                 }
                 Err(error) => {
                     self.view_mut(tab)?.view.cancel_document_subresource(pending.resource);
@@ -137,6 +145,9 @@ impl EngineHost {
             || request.url().password().is_some()
             || request.method().as_str() != "GET"
             || request.credentials() != CredentialsMode::Omit
+            || request.mode() != RequestMode::SameOrigin
+            || request.redirect() != RedirectMode::Error
+            || request.destination() != &FetchDestination::Style
             || request.body().is_some()
             || request.headers().values("authorization").next().is_some()
             || request.headers().values("cookie").next().is_some()

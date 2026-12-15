@@ -8276,7 +8276,12 @@ fn render_worker_main(
             }
         }
         let result = match worker.engine.poll_stylesheets() {
-            Ok(Some(document)) => Some(Ok(document)),
+            Ok(Some(document)) => {
+                if document.tab() == worker.tab {
+                    worker.last_viewport = None;
+                }
+                Some(Ok(document))
+            }
             Ok(None) => None,
             Err(error) => Some(Err(error.to_string())),
         };
