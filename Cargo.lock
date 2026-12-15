@@ -1594,9 +1594,9 @@ dependencies = [
 
 [[package]]
 name = "pathfinder_simd"
-version = "0.5.7"
+version = "0.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "866282e66a5609f51217181eecb81cf4f2bf78c79d41b662f9cf711e0fcb60ff"
+checksum = "4500030c302e4af1d423f36f3b958d1aecb6c04184356ed5a833bf6b60435777"
 dependencies = [
  "rustc_version",
 ]
@@ -3658,7 +3658,7 @@ checksum = "aa76918995d776d9dd34d371030be228d021137449771493d56e29f77e4148ac"
 
 [[package]]
 name = "zorya"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "find-msvc-tools",
  "font-kit",
