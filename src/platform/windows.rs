@@ -224,8 +224,18 @@ fn spawn_http_smoke_server(
                 } else {
                     HTTP_SMOKE_BODY
                 };
-                if link_smoke && index == 1
-                    && !request[..count].starts_with(b"GET /zorya-link-target HTTP/")
+                if link_smoke && index == 1 {
+                    if !request[..count].starts_with(b"GET /zorya-link-target HTTP/") {
+                        return;
+                    }
+                    let response = b"HTTP/1.1 302 Found\r\nLocation: /zorya-link-final\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    let _ = stream.write_all(response);
+                    let _ = stream.flush();
+                    continue;
+                }
+                if link_smoke
+                    && index == 2
+                    && !request[..count].starts_with(b"GET /zorya-link-final HTTP/")
                 {
                     return;
                 }
@@ -356,7 +366,7 @@ pub(crate) fn run_with_location(
         RunMode::ExitAfterRealHttpNavigation | RunMode::ExitAfterAddressNavigation
     ) {
         let reject_first = mode == RunMode::ExitAfterAddressNavigation;
-        let request_count = if reject_first { 4 } else { 2 };
+        let request_count = if reject_first { 4 } else { 3 };
         Some(spawn_http_smoke_server(
             request_count,
             reject_first,
@@ -5441,7 +5451,9 @@ impl NativeShell {
             if expected.as_deref() != Some(location.as_str()) {
                 return Err("native link smoke resolved an unexpected location".into());
             }
-            self.http_smoke_location = Some(location.clone());
+            self.http_smoke_location = location
+                .strip_suffix("/zorya-link-target")
+                .map(|origin| format!("{origin}/zorya-link-final"));
             self.http_smoke_committed = false;
             self.http_smoke_frame = None;
         }
