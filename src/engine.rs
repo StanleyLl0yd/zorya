@@ -2175,6 +2175,7 @@ mod tests {
                     b"#paint{display:block;width:100px;height:40px;background:#00ff00}".to_vec(),
                 ),
                 Some("title") => (
+                    "text/html; charset=utf-8",
                     "<head><title>  Zorya &amp; Рарог </title></head><body>Document</body>".as_bytes().to_vec(),
                 ),
                 Some("scroll") => (

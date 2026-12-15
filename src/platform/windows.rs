@@ -7269,6 +7269,10 @@ impl NativeShell {
                                         if !self.link_smoke_stylesheet_ready {
                                             return;
                                         }
+                                        if !info.rendered || info.document.is_none() {
+                                            self.fail(event_loop, "stylesheet smoke did not present a fresh document frame");
+                                            return;
+                                        }
                                         if !frame.buttons.iter().any(|button| {
                                             button.action == ChromeAction::SelectTab(self.tab)
                                                 && button.label == "Link source"
