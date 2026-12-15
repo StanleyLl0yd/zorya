@@ -55,6 +55,11 @@ The find-msvc-tools 0.1.12 to 0.1.18 update (#241) passed all five checks on the
 
 The clipboard-win 5.5.0 registry archive was verified in run 49284667219 (artifact 16751920716): non-yanked registry version, matching archive SHA-256 `9b76efc7832e7f5d7c01ab24ca5cd8041a47dd58e2f6054bfb53a815a2b4bf6f`, clean `.cargo_vcs_info.json` pointing to upstream `a71229f8eab05000491982a0e6b4b3e66b3e0c6c`, BSL-1.0, and no license file in the archive. The exact upstream LICENSE blob `36b7cd93cdfbac762f5be4c6ce276df2ea6305c2` is identical to the reviewed 5.4.1 text. Replace the version-specific override and its provenance, not the license text. Apply the exact one-package Cargo-generated lock delta (clipboard-only lock blob `5fb56295d734509ad43221a8e28657546b3fd4e8`) alongside the reviewed find-msvc-tools update. The current network plus MSVC inventory was confirmed by RC 49286663801. Recomputed the combined 745-line Windows inventory with the three clipboard rows changed; Windows checkout CRLF hashes of the previous source-controlled files independently match the actual manifest. New expected digest `75030083c7733eeb1b37c153c9a6744432bb4953e72e0b4fa9e8f6123cc445f0`, 251 packages / 490 evidence files. Combined locked Cargo, MSRV, RustSec, native and packaging validation remain required. This replaces the last yanked version from the initial 363-record review without adding clipboard access or changing Web permission policy.
 
+
+### Compatible dependency resolution candidate
+
+Run 49611407324 resolved the full locked graph using Cargo's Rust 1.87 compatibility fallback. The generated lock blob `815e3bf9a70b7c93775f4c6add61466c7ccc9100` contains 376 records, with 95 added and 92 removed relative to the 373-record baseline. All 346 candidate registry entries matched registry checksums and were not yanked. Of these, 263 match the latest observed stable release and 83 remain older. The full inventory is retained in [#243](https://github.com/StanleyLl0yd/zorya/issues/243#issuecomment-7745223290). ICU 2.2 is compatible with the current MSRV; ICU 2.4 requires Rust 1.88. Actual Windows license evidence and incoming dependency constraints are collected in run 49613421040. The candidate must not be merged until the entire changed license inventory and remaining version deferrals have been reviewed, locked Cargo validation and the full qualification gates pass. This does not change the Rarog revision or introduce independent GPU-stack upgrades.
+
 ### Upgrade procedure
 
 1. Review the Rarog changes between the current and proposed revisions.
@@ -83,7 +88,7 @@ Application lockfile changes are committed.
 
 ## Automated dependency security
 
-Dependabot covers both Cargo and GitHub Actions dependencies on a weekly schedule. Rarog crates and the exact `winit`/`pollster` platform-coupled versions remain deliberate review points, and `png` is kept on the reviewed 0.17 line until a deliberate compatibility update.
+Dependabot covers both Cargo and GitHub Actions dependencies on a weekly schedule. All direct Rarog crates and the exact `wgpu`/`winit`/`pollster` platform-coupled versions are excluded from independent Dependabot version bumps and updated together through reviewed integration. RustSec and Dependency Review still examine the resolved graph. `png` remains on the reviewed 0.17 line until a deliberate compatibility update.
 
 The Security workflow runs RustSec `cargo audit` against the committed `Cargo.lock`, so dependency vulnerability detection does not rely on Dependabot alone. GitHub Dependency Review is a required pull-request gate and rejects introduced vulnerabilities at high severity or above; its license check is intentionally disabled because release packaging performs separate source/license-evidence validation.
 
