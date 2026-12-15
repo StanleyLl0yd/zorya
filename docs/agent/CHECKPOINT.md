@@ -6,7 +6,7 @@ Published v0.1.0 remains immutable. No Alpha or general Web compatibility claim.
 
 ## Graphics qualification for #243
 
-Candidate on base `fbc900b354ecd890c386752384eec2ec5f7e73e0` pins all eight direct engine dependencies to signed [Rarog #320](https://github.com/StanleyLl0yd/rarog/pull/320) at `95fe273552e5b54d69e3371056849581bf3606a6`. The Windows graph resolves wgpu and naga 31.0.1, windows 0.62.2 and pollster 1.0.3. Rust 1.87 is the new MSRV. Verify the exact PR checks, refresh and review Windows license evidence, then qualify presentation, resize, recovery, text and input on Windows 10/11 before release. Preserve #247 separately.
+Candidate on base `fbc900b354ecd890c386752384eec2ec5f7e73e0` pins all eight direct engine dependencies to signed [Rarog #320](https://github.com/StanleyLl0yd/rarog/pull/320) at `95fe273552e5b54d69e3371056849581bf3606a6`. The Windows graph resolves wgpu and naga 31.0.1, windows 0.62.2 and pollster 1.0.3. Rust 1.87 is the new MSRV. The reviewed Windows inventory matches artifact 16894209725. Linux passed 430 tests with the merged engine. Verify [#248 checks](https://github.com/StanleyLl0yd/zorya/pull/248/checks), then qualify presentation, resize, recovery, text and input on Windows 10/11 before release. Preserve #247 separately.
 
 ## Previous integrated baseline
 - Protected signed main `07c2c9db65d1704006db5a56a4f38fc5fc12ffe1`, tree `2f2ef498f2751fcc6a4387aaa97ca3e544e15010`.

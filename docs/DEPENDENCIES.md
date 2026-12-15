@@ -35,7 +35,9 @@ Rarog #361 merged at `9f8dc3d8ad38eaa3a6828a0ca4262bbe51da168d`, replacing text 
 
 ### Graphics integration candidate
 
-Rarog #320 requires Rust 1.87 and queue-based presentation. Resolve both gpu-allocator and wgpu-hal with windows 0.62.2. Refresh the Windows license inventory before release.
+Rarog #320 requires Rust 1.87 and queue-based presentation. Resolve both gpu-allocator and wgpu-hal with windows 0.62.2. The lock also updates rustix to 1.1.6 for RUSTSEC-2026-0486.
+
+Windows [run 49573724043](https://github.com/StanleyLl0yd/zorya/actions/runs/49573724043), artifact 16894209725, produced 262 dependencies and 513 evidence files. Independent reconstruction reproduced the previous 251/490 baseline and the new TSV byte for byte (SHA-256 `41f0b630eae6a24b21fdb486899e7ce7b7aacb3b460c3956a44402929128be56`). The Windows graph removed 39 and added 50 package/version pairs. All 212 retained pairs had identical license declarations and evidence hashes. All 233 registry archives matched Cargo checksums. The 29 Rarog packages share the signed engine revision. New naga and wgpu crates include their own license texts.
 
 ### Previous 0.3.0 engine integration
 
