@@ -2781,6 +2781,10 @@ mod tests {
             host.poll_navigation(request).unwrap(),
             EngineNavigationPoll::Committed { .. }
         ));
+        assert_eq!(host.committed_document_title(tab).unwrap(), None);
+        let frame = host.begin_frame(tab).unwrap().unwrap();
+        host.render_frame(frame, Viewport::new(240, 96)).unwrap();
+        host.complete_frame(frame).unwrap();
         assert_eq!(
             host.committed_document_title(tab).unwrap().as_deref(),
             Some("Zorya & Рарог")

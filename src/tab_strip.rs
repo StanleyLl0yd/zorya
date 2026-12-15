@@ -288,14 +288,12 @@ mod tests {
             .unwrap()
             .intent()
             .id();
-        app.commit_navigation_with_title(
-            window,
-            tab,
-            first,
-            "https://first.example/",
-            Some(" First   page ".into()),
-        )
-        .unwrap();
+        app.commit_navigation(window, tab, first, "https://first.example/")
+            .unwrap();
+        assert!(
+            app.observe_committed_title(window, tab, first, Some(" First   page ".into()))
+                .unwrap()
+        );
         let title = |app: &BrowserApp| {
             app.window(window).unwrap().tab_strip_snapshot().items()[0]
                 .display_title()
@@ -314,17 +312,29 @@ mod tests {
             .id();
         assert_eq!(title(&app), None);
         assert!(
-            app.commit_navigation_with_title(
-                window,
-                tab,
-                stale,
-                "https://stale.example/",
-                Some("Stale".into()),
-            )
-            .is_err()
+            app.commit_navigation(window, tab, stale, "https://stale.example/")
+                .is_err()
+        );
+        assert!(
+            !app.observe_committed_title(window, tab, stale, Some("Stale".into()))
+                .unwrap()
         );
         app.fail_navigation(window, tab, next, "fixture").unwrap();
         assert_eq!(title(&app).as_deref(), Some("First page"));
+
+        let reload = app.begin_reload(window, tab).unwrap().unwrap().intent().id();
+        app.commit_navigation(window, tab, reload, "https://first.example/")
+            .unwrap();
+        assert!(
+            !app.observe_committed_title(window, tab, first, Some("Old page".into()))
+                .unwrap()
+        );
+        assert_eq!(title(&app), None);
+        assert!(
+            app.observe_committed_title(window, tab, reload, Some("Reloaded".into()))
+                .unwrap()
+        );
+        assert_eq!(title(&app).as_deref(), Some("Reloaded"));
 
         for unsafe_title in ["", " ", "spoof\u{202e}text", "control\u{0007}"] {
             let navigation = app
@@ -332,14 +342,12 @@ mod tests {
                 .unwrap()
                 .intent()
                 .id();
-            app.commit_navigation_with_title(
-                window,
-                tab,
-                navigation,
-                "https://next.example/",
-                Some(unsafe_title.into()),
-            )
-            .unwrap();
+            app.commit_navigation(window, tab, navigation, "https://next.example/")
+                .unwrap();
+            assert!(
+                !app.observe_committed_title(window, tab, navigation, Some(unsafe_title.into()))
+                    .unwrap()
+            );
             assert_eq!(title(&app), None);
         }
         let navigation = app
@@ -347,14 +355,12 @@ mod tests {
             .unwrap()
             .intent()
             .id();
-        app.commit_navigation_with_title(
-            window,
-            tab,
-            navigation,
-            "https://long.example/",
-            Some("x".repeat(257)),
-        )
-        .unwrap();
+        app.commit_navigation(window, tab, navigation, "https://long.example/")
+            .unwrap();
+        assert!(
+            !app.observe_committed_title(window, tab, navigation, Some("x".repeat(257)))
+                .unwrap()
+        );
         assert_eq!(title(&app), None);
     }
 

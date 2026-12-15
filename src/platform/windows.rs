@@ -178,7 +178,6 @@ enum WorkerNavigationOutcome {
         location: String,
         status: u16,
         source_bytes: usize,
-        title: Option<String>,
     },
     Failed {
         message: String,
@@ -575,9 +574,9 @@ enum WorkerCommand {
     },
 }
 
-#[derive(Clone, Copy)]
 struct PresentedFrame {
     document: Option<EngineCommittedDocumentAuthority>,
+    title: Option<(NavigationId, Option<String>)>,
     scroll_changed: bool,
     rendered: bool,
 }
@@ -921,6 +920,7 @@ struct NativeShell {
     link_cancelled: bool,
     link_smoke_source: Option<EngineCommittedDocumentAuthority>,
     link_smoke_stylesheet_ready: bool,
+    link_smoke_target_rendered: Option<EngineCommittedDocumentAuthority>,
     scroll_smoke_pending: bool,
     library_smoke_stage: Option<LibrarySmokeStage>,
     initial_navigation: Option<NavigationId>,
@@ -1036,6 +1036,7 @@ impl NativeShell {
             link_cancelled: false,
             link_smoke_source: None,
             link_smoke_stylesheet_ready: false,
+            link_smoke_target_rendered: None,
             scroll_smoke_pending: false,
             library_smoke_stage: None,
             initial_navigation: Some(initial_navigation),
@@ -6776,7 +6777,6 @@ impl NativeShell {
                         location,
                         status,
                         source_bytes,
-                        title,
                     } => {
                         let startup = self.startup_navigation == Some(target.navigation);
                         let http_smoke = startup
@@ -6817,12 +6817,11 @@ impl NativeShell {
                             self.presented_document = None;
                             self.pending_scroll = None;
                         }
-                        let commit = match self.browser.commit_navigation_with_title(
+                        let commit = match self.browser.commit_navigation(
                             target.window,
                             target.tab,
                             target.navigation,
                             &location,
-                            title,
                         ) {
                             Ok(commit) => commit,
                             Err(error) => {
@@ -7082,6 +7081,7 @@ impl NativeShell {
                             return;
                         }
 
+                        let mut title_changed = false;
                         if permit.tab() == self.tab
                             && permit.generation() == self.presentation.generation()
                             && self.presentation.content() == WebContentPresentation::Tab(self.tab)
@@ -7089,6 +7089,26 @@ impl NativeShell {
                         {
                             self.presented_chrome = Some(chrome);
                             self.presented_document = info.document;
+                            if let Some((navigation, title)) = info.title {
+                                match self.browser.observe_committed_title(
+                                    target.window(),
+                                    target.tab(),
+                                    navigation,
+                                    title,
+                                ) {
+                                    Ok(changed) => title_changed = changed,
+                                    Err(error) => {
+                                        self.fail(event_loop, error.to_string());
+                                        return;
+                                    }
+                                }
+                            }
+                            if title_changed {
+                                self.needs_redraw = true;
+                                if self.run_mode != RunMode::ExitAfterRealHttpNavigation {
+                                    self.request_redraw();
+                                }
+                            }
                         }
 
                         if completed_target {
@@ -7242,10 +7262,26 @@ impl NativeShell {
                                     }
                                 } else if self.run_mode == RunMode::ExitAfterRealHttpNavigation {
                                     if let Some(previous) = self.link_smoke_source {
+                                        if info.rendered
+                                            && self
+                                                .presented_document
+                                                .is_some_and(|current| current != previous)
+                                        {
+                                            self.link_smoke_target_rendered =
+                                                self.presented_document;
+                                        }
+                                        if title_changed {
+                                            self.http_smoke_frame = None;
+                                            if let Err(error) = self.dispatch_http_smoke_frame() {
+                                                self.fail(event_loop, error);
+                                            }
+                                            return;
+                                        }
                                         if self
                                             .presented_document
                                             .is_none_or(|current| current == previous)
-                                            || !info.rendered
+                                            || self.link_smoke_target_rendered
+                                                != self.presented_document
                                             || !self.presented_chrome.as_ref().is_some_and(
                                                 |frame| {
                                                     !frame.loading
@@ -8231,7 +8267,6 @@ fn render_worker_main(
                                 location,
                                 status: 200,
                                 source_bytes: EngineInternalPage::Start.source_bytes(),
-                                title: None,
                             },
                             Err(message) => WorkerNavigationOutcome::InternalFailure { message },
                         };
@@ -8315,6 +8350,7 @@ struct RenderWorker {
     last_request_id: u64,
     last_viewport: Option<Viewport>,
     pending_navigations: BTreeMap<TabId, PendingWorkerNavigation>,
+    committed_navigations: BTreeMap<TabId, NavigationId>,
 }
 
 impl RenderWorker {
@@ -8357,6 +8393,7 @@ impl RenderWorker {
             last_request_id: init_target.request().get(),
             last_viewport: None,
             pending_navigations: BTreeMap::new(),
+            committed_navigations: BTreeMap::new(),
         })
     }
 
@@ -8422,6 +8459,7 @@ impl RenderWorker {
             ));
         }
         self.pending_navigations.remove(&tab);
+        self.committed_navigations.remove(&tab);
         if !self.engine.close_view(tab).map_err(|error| {
             format!("failed to retire Rarog View for tab {}: {error}", tab.get())
         })? {
@@ -8463,6 +8501,7 @@ impl RenderWorker {
 
         self.engine = engine;
         self.pending_navigations.clear();
+        self.committed_navigations.clear();
         self.window = target.window();
         self.tab = target.tab();
         self.presentation_generation = generation;
@@ -8484,7 +8523,9 @@ impl RenderWorker {
                 target.tab.get()
             ));
         }
-        Self::load_start_document(&mut self.engine, &mut self.pending_navigations, target.tab)
+        Self::load_start_document(&mut self.engine, &mut self.pending_navigations, target.tab)?;
+        self.committed_navigations.remove(&target.tab);
+        Ok(())
     }
 
     fn load_start_document(
@@ -8638,17 +8679,15 @@ impl RenderWorker {
                     location,
                     status,
                     source_bytes,
-                }) => match self.engine.committed_document_title(tab) {
-                    Ok(title) => WorkerNavigationOutcome::Committed {
+                }) => {
+                    self.committed_navigations
+                        .insert(tab, pending.target.navigation);
+                    WorkerNavigationOutcome::Committed {
                         location,
                         status,
                         source_bytes,
-                        title,
-                    },
-                    Err(error) => WorkerNavigationOutcome::InternalFailure {
-                        message: format!("Rarog committed title observation failed: {error}"),
-                    },
-                },
+                    }
+                }
                 Ok(EngineNavigationPoll::Failed { message }) => {
                     WorkerNavigationOutcome::Failed { message }
                 }
@@ -8729,6 +8768,7 @@ impl RenderWorker {
         };
         let info = PresentedFrame {
             document,
+            title: None,
             scroll_changed,
             rendered: false,
         };
@@ -8832,6 +8872,15 @@ impl RenderWorker {
                     .complete_frame(request)
                     .map_err(|error| format!("failed to complete Rarog frame request: {error}"))?;
                 info.rendered = true;
+                if info.document.is_some()
+                    && let Some(navigation) = self.committed_navigations.get(&self.tab).copied()
+                {
+                    let title = self
+                        .engine
+                        .committed_document_title(self.tab)
+                        .map_err(|error| error.to_string())?;
+                    info.title = Some((navigation, title));
+                }
                 Ok(FrameOutcome::Presented(info))
             }
             Err(error) => {
