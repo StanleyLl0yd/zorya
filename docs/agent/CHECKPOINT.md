@@ -1,4 +1,44 @@
-# Development checkpoint — 2026-12-15
+# Development checkpoint — 2026-12-16
+
+## Current 0.3.0 candidate
+
+Live qualification ledger: [#225](https://github.com/StanleyLl0yd/zorya/issues/225).
+Published v0.2.0 remains immutable; 0.3.0 is not published.
+
+- PNG #250 integrated by protected expected-head squash after all 12
+  exact checks passed on 0b03ad6474636b74feffce671d3ea60e1efd6328.
+  Signed main `a02f9176c2be89638f795c69e273a6105100ca7d`, tree
+  88b16eefb80ed6dce7c84a7870f07a3a947c745c, matches tested synthetic
+  merge. Independent CI49649331616, Security49649331753,
+  CodeQL49649331618 and RC49649331620 launched; consult live ledger.
+- Combined release candidate uses Rarog #371 070bd56a2d01fa252cbd03414b3e7b320e3a8bdc
+  (all six upstream workflows PASS), nine exact pins, actual 376-record
+  Cargo graph and linked CSS document-mode regression.
+- #243 diagnostic49627667961 validated combined lock and generated exact
+  pathfinder_simd 0.5.6 fallback lock blob0cfc9f4664ff4a0eb19b41229dbcbd329a0e075b.
+  0.5.7 archive had missing license text. New versioned lock
+  eb44c85060904f3bb85752a3294877d2eed17f13 (root version only) independently
+  validated in run49649953546. Actual registry changes 94 added/91 removed,
+  84 older records dispositioned. PSL exact upstream pin; PNG major
+  migration deferred pending deliberate API/decoder and build-icon review.
+- Old/new Windows inventory downloaded and compared, all identities and
+  evidence covered. 199 unchanged pairs; 63 replaced, 60 same evidence,
+  three reviewed via five exact checksummed archives. New canonical
+  baseline 262 dependencies/514 files SHA-256
+  b3fc9a2f10cf827e67a86a72015471ac47bc2e3651210532bebddda06163dca0.
+  Two independent diagnostics reproduced byte-identical TSV; diagnostics
+  correctly failed the old baseline. Updated reviewed baseline, not a
+  disabled assertion. Actual final candidate RC remains mandatory.
+- Version 0.3.0, package README, release notes, roadmap and dependency
+  policy updated in the combined candidate. No temporary diagnostic
+  workflow included in product branch.
+- Next: qualify combined PR with all exact checks, finish full-tree
+  audit and final second permissions/workflow review, protected squash,
+  independent exact-main qualification and physical Windows acceptance.
+  No publication branch until mandatory acceptance. Clipboard stays
+  deny-only and unsupported engine input remains unavailable.
+
+## Prior candidate evidence
 
 ## Current release candidate preparation
 
