@@ -36,7 +36,9 @@ use rarog_compositor::{
     CompositorBackend, FrameDecision, FramePlanner, FrameSubmission, SurfaceId, SurfaceSize,
 };
 use rarog_compositor_wgpu::WgpuCompositorBackend;
-use rarog_platform_windows::{WindowsGpuDevice, WindowsGpuError, WindowsGpuSurface};
+use rarog_platform_windows::{
+    WindowsGpuDevice, WindowsGpuError, WindowsGpuSurface, WindowsSurfaceRecovery,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::ffi::OsString;
@@ -8857,6 +8859,21 @@ enum PresentationError {
     Fatal(String),
 }
 
+impl From<WindowsGpuError> for PresentationError {
+    fn from(error: WindowsGpuError) -> Self {
+        match error.surface_recovery() {
+            Some(
+                WindowsSurfaceRecovery::Retry
+                | WindowsSurfaceRecovery::Reconfigure
+                | WindowsSurfaceRecovery::Recreate,
+            ) => Self::Surface(format!("Web content surface acquisition failed: {error}")),
+            Some(WindowsSurfaceRecovery::Fatal) | None => {
+                Self::Fatal(format!("Web content presentation failed: {error}"))
+            }
+        }
+    }
+}
+
 impl PresentationError {
     fn message(&self) -> &str {
         match self {
@@ -8998,18 +9015,9 @@ impl WebContentSurface {
                 "Web texture does not match the isolated content viewport".into(),
             ));
         }
-        match self
-            .chrome
+        self.chrome
             .present(gpu, &self.surface, texture, chrome, origin)
-        {
-            Ok(()) => Ok(()),
-            Err(error @ WindowsGpuError::Surface(_)) => Err(PresentationError::Surface(format!(
-                "Web content surface acquisition failed: {error}"
-            ))),
-            Err(error) => Err(PresentationError::Fatal(format!(
-                "Web content presentation failed: {error}"
-            ))),
-        }
+            .map_err(PresentationError::from)
     }
 
     fn discard_plan_or_fatal(
@@ -9033,6 +9041,29 @@ mod tests {
     use crate::{PreparedProfile, ProfileCatalog, ProfileCatalogCreateIntent};
     use std::fs;
     use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[test]
+    fn only_recoverable_rarog_surface_errors_request_recovery() {
+        for action in [
+            WindowsSurfaceRecovery::Retry,
+            WindowsSurfaceRecovery::Reconfigure,
+            WindowsSurfaceRecovery::Recreate,
+        ] {
+            assert!(matches!(
+                PresentationError::from(WindowsGpuError::Surface(action)),
+                PresentationError::Surface(_)
+            ));
+        }
+        for error in [
+            WindowsGpuError::Surface(WindowsSurfaceRecovery::Fatal),
+            WindowsGpuError::UnsupportedSurface,
+        ] {
+            assert!(matches!(
+                PresentationError::from(error),
+                PresentationError::Fatal(_)
+            ));
+        }
+    }
 
     static NEXT_PROFILE_ROOT: AtomicU64 = AtomicU64::new(1);
 

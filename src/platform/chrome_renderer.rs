@@ -308,7 +308,7 @@ impl ChromeRenderer {
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
-            multiview: None,
+            multiview_mask: None,
             cache: None,
         });
         self.pipeline = Some((format, pipeline));
@@ -337,6 +337,7 @@ impl ChromeRenderer {
             format: wgpu::TextureFormat::Rgba8UnormSrgb,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         gpu.queue().write_texture(
             wgpu::TexelCopyTextureInfo {
@@ -414,6 +415,7 @@ impl ChromeRenderer {
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             pass.set_pipeline(pipeline);
             let width = frame.layout.width;
@@ -437,7 +439,7 @@ impl ChromeRenderer {
             pass.draw(0..3, 0..1);
         }
         gpu.queue().submit([encoder.finish()]);
-        output.present();
+        gpu.queue().present(output);
         Ok(())
     }
 }

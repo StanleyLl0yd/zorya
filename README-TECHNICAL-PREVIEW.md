@@ -90,7 +90,7 @@ The release candidate is built with Cargo's release profile and must pass:
 
 The package includes `BUILD-INFO.txt` with the exact build-checkout commit, source-head commit, target, Rarog revision and Rust/Cargo tool versions used for that candidate. Pull-request candidates can have different build/source commits because GitHub verifies the proposed source against the current base through a synthetic merge checkout; a release candidate built from `main` records the release commit as both.
 
-The normal repository gates separately enforce formatting, check, Clippy, tests, Linux portability, Rust 1.85 MSRV, Dependency Review, RustSec audit, secret scanning, CodeQL and CI supply-chain policy.
+The normal repository gates separately enforce formatting, check, Clippy, tests, Linux portability, Rust 1.87 MSRV, Dependency Review, RustSec audit, secret scanning, CodeQL and CI supply-chain policy.
 
 ## License
 
