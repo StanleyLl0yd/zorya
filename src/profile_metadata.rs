@@ -534,7 +534,7 @@ fn encode_hex(bytes: &[u8]) -> String {
 fn decode_hex(encoded: &str, path: &Path) -> Result<Vec<u8>, ProfileMetadataError> {
     if encoded.is_empty()
         || encoded.len() > MAX_PROFILE_DISPLAY_NAME_BYTES * 2
-        || encoded.len() % 2 != 0
+        || !encoded.len().is_multiple_of(2)
         || !encoded.bytes().all(|byte| byte.is_ascii_hexdigit())
     {
         return Err(ProfileMetadataError::Corrupt {

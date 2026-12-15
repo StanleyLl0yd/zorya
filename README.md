@@ -77,7 +77,7 @@ Current tracked upstream boundaries include:
 Requirements:
 
 - Rust stable;
-- Rust 1.85 or newer;
+- Rust 1.87 or newer;
 - Windows 10/11 is the primary target.
 
     cargo check --locked

@@ -1852,8 +1852,12 @@ mod tests {
         let app = BrowserApp::bootstrap().unwrap();
         let window = app.windows().next().unwrap();
         let mut history = BrowsingHistorySnapshot::default();
-        for index in 0..8 {
-            let host = if index % 2 == 0 { "match" } else { "other" };
+        for index in 0u64..8 {
+            let host = if index.is_multiple_of(2) {
+                "match"
+            } else {
+                "other"
+            };
             history
                 .record_visit(index, format!("https://{host}.test/{index}"))
                 .unwrap();

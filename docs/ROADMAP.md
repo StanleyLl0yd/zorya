@@ -77,7 +77,7 @@ Goal: establish a clean product repository and a reproducible Rarog dependency.
 
 - Rust application skeleton;
 - exact Rarog Git revision pin;
-- Windows-primary, Linux-portability and Rust 1.85 CI;
+- Windows-primary, Linux-portability and Rust 1.87 CI;
 - architecture, contribution, security and agent rules;
 - no duplicated Web-engine implementation.
 
