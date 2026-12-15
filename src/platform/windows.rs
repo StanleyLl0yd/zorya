@@ -8165,7 +8165,8 @@ fn render_worker_main(
     }
 
     loop {
-        let command = if worker.has_pending_navigation() || worker.engine.has_pending_document_resources()
+        let command = if worker.has_pending_navigation()
+            || worker.engine.has_pending_document_resources()
         {
             match receiver.recv_timeout(NAVIGATION_POLL_INTERVAL) {
                 Ok(command) => Some(command),

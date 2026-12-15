@@ -120,10 +120,101 @@ mod tests {
     }
 
     #[test]
+    fn normalizes_grayscale_alpha_and_palette_pixels() {
+        let limits = ImageResourceLimits::default();
+        let mut grayscale = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut grayscale, 1, 1);
+            encoder.set_color(png::ColorType::GrayscaleAlpha);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder
+                .write_header()
+                .unwrap()
+                .write_image_data(&[127, 64])
+                .unwrap();
+        }
+        let image = decode_png("image/png", &grayscale, limits, 1).unwrap();
+        assert_eq!(
+            image.pixels(),
+            &[Color {
+                r: 127,
+                g: 127,
+                b: 127,
+                a: 64,
+            }]
+        );
+
+        let mut indexed = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut indexed, 1, 1);
+            encoder.set_color(png::ColorType::Indexed);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder.set_palette(vec![17, 119, 231]);
+            encoder.set_trns(vec![128]);
+            encoder
+                .write_header()
+                .unwrap()
+                .write_image_data(&[0])
+                .unwrap();
+        }
+        let image = decode_png("image/png", &indexed, limits, 1).unwrap();
+        assert_eq!(
+            image.pixels(),
+            &[Color {
+                r: 17,
+                g: 119,
+                b: 231,
+                a: 128,
+            }]
+        );
+    }
+
+    #[test]
+    fn rejects_animation_and_images_outside_dimension_limit() {
+        let limits = ImageResourceLimits::default();
+        let mut animated = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut animated, 1, 1);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder.set_animated(1, 0).unwrap();
+            encoder
+                .write_header()
+                .unwrap()
+                .write_image_data(&[17, 119, 231, 255])
+                .unwrap();
+        }
+        assert!(decode_png("image/png", &animated, limits, 1).is_none());
+
+        let mut wide = Vec::new();
+        {
+            let width = MAX_PNG_DIMENSION + 1;
+            let mut encoder = png::Encoder::new(&mut wide, width, 1);
+            encoder.set_color(png::ColorType::Grayscale);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder
+                .write_header()
+                .unwrap()
+                .write_image_data(&vec![0; width as usize])
+                .unwrap();
+        }
+        assert!(decode_png("image/png", &wide, limits, MAX_PNG_PIXELS).is_none());
+    }
+
+    #[test]
     fn rejects_wrong_mime_truncated_input_and_insufficient_pixel_budget() {
         let limits = ImageResourceLimits::default();
         assert!(decode_png("image/jpeg", PNG_SMOKE_FIXTURE, limits, 4).is_none());
         assert!(decode_png("image/png", &PNG_SMOKE_FIXTURE[..50], limits, 4).is_none());
+        assert!(
+            decode_png(
+                "image/png",
+                &PNG_SMOKE_FIXTURE[..PNG_SMOKE_FIXTURE.len() - 12],
+                limits,
+                4,
+            )
+            .is_none()
+        );
         assert!(decode_png("image/png", PNG_SMOKE_FIXTURE, limits, 3).is_none());
         let limits = ImageResourceLimits {
             max_pixels_per_resource: 3,

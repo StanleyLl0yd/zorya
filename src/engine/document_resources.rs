@@ -1,8 +1,8 @@
+use super::image_decode::decode_png;
 use super::{
     CredentialsMode, EngineCommittedDocumentAuthority, EngineHost, EngineHostError,
     HostControlErrorKind, NavigationContextCapability, NetworkOperationId, NetworkPoll, TabId,
 };
-use super::image_decode::decode_png;
 use rarog_engine::{DocumentSubresourceError, DocumentSubresourceId, RequestDestination};
 use std::time::{Duration, Instant};
 
@@ -10,6 +10,12 @@ const DOCUMENT_RESOURCE_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_DOCUMENT_RESOURCE_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_DOCUMENT_IMAGE_PIXELS: u64 = 2 * 1024 * 1024;
 const MAX_BROWSER_IMAGE_PIXELS: u64 = 8 * 1024 * 1024;
+
+fn remaining_image_pixels(document_pixels: u64, browser_pixels: u64) -> u64 {
+    MAX_DOCUMENT_IMAGE_PIXELS
+        .saturating_sub(document_pixels)
+        .min(MAX_BROWSER_IMAGE_PIXELS.saturating_sub(browser_pixels))
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct PendingDocumentResource {
@@ -100,9 +106,7 @@ impl EngineHost {
                 Ok(NetworkPoll::Complete(response)) => {
                     let total_pixels: u64 = self.views.values().map(|view| view.image_pixels).sum();
                     let hosted = self.view_mut(tab)?;
-                    let remaining = MAX_DOCUMENT_IMAGE_PIXELS
-                        .saturating_sub(hosted.image_pixels)
-                        .min(MAX_BROWSER_IMAGE_PIXELS.saturating_sub(total_pixels));
+                    let remaining = remaining_image_pixels(hosted.image_pixels, total_pixels);
                     let mut decoded_pixels = 0;
                     let result = hosted.view.complete_document_subresource(
                         pending.resource,
@@ -265,5 +269,22 @@ impl EngineHost {
             .map_err(|error| EngineHostError::Host(error.to_string()));
         cancel?;
         revoke
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn installed_image_budget_is_bounded_per_document_and_browser() {
+        assert_eq!(remaining_image_pixels(0, 0), MAX_DOCUMENT_IMAGE_PIXELS);
+        assert_eq!(
+            remaining_image_pixels(MAX_DOCUMENT_IMAGE_PIXELS - 3, 0),
+            3
+        );
+        assert_eq!(remaining_image_pixels(0, MAX_BROWSER_IMAGE_PIXELS - 2), 2);
+        assert_eq!(remaining_image_pixels(MAX_DOCUMENT_IMAGE_PIXELS, 0), 0);
+        assert_eq!(remaining_image_pixels(0, MAX_BROWSER_IMAGE_PIXELS), 0);
     }
 }
