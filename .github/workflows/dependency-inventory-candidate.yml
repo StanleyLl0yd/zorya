@@ -1,0 +1,134 @@
+name: Candidate dependency inventory
+
+on:
+  push:
+    branches: [diagnostic/dependency-inventory-0.3.0]
+    paths:
+      - ".github/workflows/dependency-inventory-candidate.yml"
+
+permissions: {}
+
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout diagnostic
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify supply chain policy and exact source
+        run: |
+          python3 scripts/verify_ci_supply_chain.py
+          git checkout --detach 816c6155f59481685f47d5adc73bfc35ae1df59e
+          test "$(git rev-parse HEAD)" = "816c6155f59481685f47d5adc73bfc35ae1df59e"
+          git rev-parse HEAD
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Retain locked full graph and actual compatible resolution
+        shell: bash
+        env:
+          CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
+        run: |
+          set -o pipefail
+          out="$RUNNER_TEMP/dependency-inventory"
+          mkdir -p "$out"
+          cp Cargo.lock "$out/baseline-Cargo.lock"
+          cargo --version
+          cargo metadata --locked --format-version 1 > "$out/metadata.json"
+          cargo update --verbose 2>&1 | tee "$out/cargo-update.txt"
+          cp Cargo.lock "$out/candidate-Cargo.lock"
+          cargo metadata --locked --format-version 1 > "$out/candidate-metadata.json"
+          git diff -- Cargo.lock | tee "$out/candidate-lock.diff"
+          cp "$out/baseline-Cargo.lock" Cargo.lock
+          git diff --exit-code -- Cargo.toml Cargo.lock
+      - name: Compare all locked registry records with stable index entries
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, re, time, tomllib, urllib.request
+          root = pathlib.Path(os.environ["RUNNER_TEMP"]) / "dependency-inventory"
+          baseline = tomllib.loads((root / "baseline-Cargo.lock").read_text())["package"]
+          candidate = tomllib.loads((root / "candidate-Cargo.lock").read_text())["package"]
+          metadata = json.loads((root / "metadata.json").read_text())
+          candidate_metadata = json.loads((root / "candidate-metadata.json").read_text())
+          def identity(p):
+              return (p["name"], p["version"], p.get("source"))
+          baseline_ids = {identity(p) for p in baseline}
+          candidate_ids = {identity(p) for p in candidate}
+          locked = list({identity(p): p for p in baseline + candidate}.values())
+          by_package = {identity(p): p for p in metadata["packages"] + candidate_metadata["packages"]}
+          cache = {}
+          rows = []
+          failures = []
+          def version_key(version):
+              if not re.fullmatch(r"\d+\.\d+\.\d+(?:\+[A-Za-z0-9.-]+)?", version):
+                  return None
+              return tuple(map(int, version.split("+", 1)[0].split(".")))
+          def index_path(name):
+              name = name.lower()
+              if len(name) <= 2:
+                  return f"{len(name)}/{name}"
+              if len(name) == 3:
+                  return f"3/{name[0]}/{name}"
+              return f"{name[:2]}/{name[2:4]}/{name}"
+          for package in locked:
+              name, version, source = package["name"], package["version"], package.get("source")
+              data = by_package.get((name, version, source))
+              row = {"name": name, "locked": version, "source": source, "locked_checksum": package.get("checksum"),
+                     "baseline": identity(package) in baseline_ids, "candidate": identity(package) in candidate_ids,
+                     "license": data.get("license") if data else None, "rust_version": data.get("rust_version") if data else None,
+                     "metadata_present": data is not None, "latest_stable": None, "latest_stable_rust_version": None,
+                     "locked_yanked": None, "checksum_match": None}
+              if source == "registry+https://github.com/rust-lang/crates.io-index":
+                  try:
+                      if name not in cache:
+                          request = urllib.request.Request("https://index.crates.io/" + index_path(name),
+                              headers={"User-Agent": "Zorya-dependency-review/0.3.0 (github.com/StanleyLl0yd/zorya)"})
+                          try:
+                              with urllib.request.urlopen(request, timeout=20) as response:
+                                  entries = [json.loads(line) for line in response if line.strip()]
+                              cache[name] = entries
+                          finally:
+                              time.sleep(1)
+                      entries = cache[name]
+                      current = [entry for entry in entries if entry["vers"] == version]
+                      if len(current) != 1:
+                          raise ValueError("locked registry version absent or ambiguous")
+                      row["locked_yanked"] = current[0]["yanked"]
+                      row["checksum_match"] = current[0]["cksum"] == package.get("checksum")
+                      row["locked_index_rust_version"] = current[0].get("rust_version")
+                      if not row["checksum_match"]:
+                          failures.append(f"checksum mismatch: {name} {version}")
+                      stable = [entry for entry in entries if not entry["yanked"] and version_key(entry["vers"]) is not None]
+                      if stable:
+                          latest = max(stable, key=lambda entry: version_key(entry["vers"]))
+                          row["latest_stable"] = latest["vers"]
+                          row["latest_stable_rust_version"] = latest.get("rust_version")
+                  except Exception as error:
+                      failures.append(f"{name} {version}: {error}")
+                      row["index_error"] = str(error)
+              elif source is not None and not source.startswith("git+https://github.com/StanleyLl0yd/rarog?rev="):
+                  failures.append(f"unexpected source: {name} {source}")
+              rows.append(row)
+              print("\t".join(str(row[key]) for key in ("name", "locked", "baseline", "candidate", "latest_stable", "rust_version",
+                  "latest_stable_rust_version", "locked_yanked", "checksum_match", "license")), flush=True)
+          (root / "registry-review.json").write_text(json.dumps(rows, indent=2, ensure_ascii=False) + "\n")
+          (root / "errors.json").write_text(json.dumps(failures, indent=2) + "\n")
+          print(f"baseline_records={len(baseline)} candidate_records={len(candidate)} union_records={len(rows)} registry_names={len(cache)} failures={len(failures)}")
+          print(f"added_records={len(candidate_ids - baseline_ids)} removed_records={len(baseline_ids - candidate_ids)}")
+          print(f"metadata_missing_records={sum(not r['metadata_present'] for r in rows)}")
+          print(f"newer_stable_records={sum(r['latest_stable'] is not None and version_key(r['latest_stable']) > (version_key(r['locked']) or (0,0,0)) for r in rows)}")
+          if failures or any(not r["metadata_present"] for r in rows):
+              raise SystemExit("incomplete or inconsistent registry evidence")
+          PY
+      - name: Retain review evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: zorya-dependency-inventory
+          path: ${{ runner.temp }}/dependency-inventory/
+          if-no-files-found: error
+          retention-days: 7
