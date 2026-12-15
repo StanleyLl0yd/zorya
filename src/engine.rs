@@ -2911,7 +2911,11 @@ mod tests {
                 .framebuffer
                 .to_rgba8();
             host.complete_frame(frame).unwrap();
-            assert!(!before.chunks_exact(4).any(|pixel| pixel == [0, 255, 0, 255]));
+            assert!(
+                !before
+                    .chunks_exact(4)
+                    .any(|pixel| pixel == [0, 255, 0, 255])
+            );
             assert!(host.has_pending_document_resources());
             assert_eq!(host.poll_document_resources().unwrap(), None);
             assert_eq!(
