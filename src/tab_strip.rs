@@ -322,7 +322,12 @@ mod tests {
         app.fail_navigation(window, tab, next, "fixture").unwrap();
         assert_eq!(title(&app).as_deref(), Some("First page"));
 
-        let reload = app.begin_reload(window, tab).unwrap().unwrap().intent().id();
+        let reload = app
+            .begin_reload(window, tab)
+            .unwrap()
+            .unwrap()
+            .intent()
+            .id();
         app.commit_navigation(window, tab, reload, "https://first.example/")
             .unwrap();
         assert!(

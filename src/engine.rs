@@ -1113,6 +1113,7 @@ impl EngineHost {
         tab: TabId,
         source: impl Into<String>,
     ) -> Result<(), EngineHostError> {
+        self.cancel_stylesheets(tab)?;
         let (pending, committed) = {
             let hosted = self.view_mut(tab)?;
             hosted.view.load_html(source, BaseUrl::about_blank())?;
@@ -2712,6 +2713,32 @@ mod tests {
             Some(document)
         );
         assert_eq!(host.host.active_navigation_contexts(), 1);
+    }
+
+    #[test]
+    fn local_document_replacement_retires_stylesheet_transport() {
+        let tab = initial_tab();
+        let (mut host, stats) = engine_host_with_fixture(None);
+        host.create_view(tab).unwrap();
+        let navigation = host
+            .begin_navigation(tab, "https://same.example/stylesheet")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            host.poll_navigation(navigation).unwrap(),
+            EngineNavigationPoll::Committed { .. }
+        ));
+        let frame = host.begin_frame(tab).unwrap().unwrap();
+        host.render_frame(frame, Viewport::new(240, 96)).unwrap();
+        host.complete_frame(frame).unwrap();
+        host.poll_stylesheets().unwrap();
+        assert!(host.has_pending_stylesheets());
+        host.load_local_html(tab, "<p>Local</p>").unwrap();
+        assert!(!host.has_pending_stylesheets());
+        assert_eq!(host.poll_stylesheets().unwrap(), None);
+        assert_eq!(stats.lock().unwrap().cancels, 1);
+        assert_eq!(host.host.active_navigation_contexts(), 0);
+        assert_eq!(host.committed_document_authority(tab).unwrap(), None);
     }
 
     #[test]
