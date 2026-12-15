@@ -133,6 +133,8 @@ impl EngineHost {
             || destination != RequestDestination::Style
             || request.url().origin().ok().as_ref() != Some(source.origin())
             || !matches!(request.url().scheme(), "http" | "https")
+            || !request.url().username().is_empty()
+            || request.url().password().is_some()
             || request.method().as_str() != "GET"
             || request.credentials() != CredentialsMode::Omit
             || request.body().is_some()

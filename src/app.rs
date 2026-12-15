@@ -194,6 +194,7 @@ impl std::error::Error for BrowserModelError {}
 pub struct Tab {
     id: TabId,
     navigation: TabNavigation,
+    committed_title: Option<String>,
 }
 
 impl Tab {
@@ -204,6 +205,29 @@ impl Tab {
     pub const fn navigation(&self) -> &TabNavigation {
         &self.navigation
     }
+
+    pub fn committed_title(&self) -> Option<&str> {
+        self.committed_title.as_deref()
+    }
+}
+
+// Page text is untrusted chrome content, not a navigation or security identity.
+fn displayable_document_title(title: Option<String>) -> Option<String> {
+    let title = title?;
+    if title.len() > 4096
+        || title.chars().any(|ch| {
+            (ch.is_control() && !ch.is_whitespace())
+                || matches!(
+                    ch,
+                    '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+                        | '\u{2066}'..='\u{206f}'
+                )
+        })
+    {
+        return None;
+    }
+    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!title.is_empty() && title.chars().count() <= 256).then_some(title)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -505,6 +529,7 @@ impl BrowserApp {
         replacement.insert_tab(Tab {
             id: tab,
             navigation: TabNavigation::default(),
+            committed_title: None,
         });
         self.windows.insert(window, replacement);
         Ok(tab)
@@ -523,6 +548,7 @@ impl BrowserApp {
             .insert_tab(Tab {
                 id,
                 navigation: TabNavigation::default(),
+                committed_title: None,
             });
         Ok(id)
     }
@@ -826,6 +852,17 @@ impl BrowserApp {
         navigation: NavigationId,
         committed_location: impl Into<String>,
     ) -> Result<BrowserNavigationCommit, BrowserModelError> {
+        self.commit_navigation_with_title(window, tab, navigation, committed_location, None)
+    }
+
+    pub fn commit_navigation_with_title(
+        &mut self,
+        window: BrowserWindowId,
+        tab: TabId,
+        navigation: NavigationId,
+        committed_location: impl Into<String>,
+        title: Option<String>,
+    ) -> Result<BrowserNavigationCommit, BrowserModelError> {
         let kind = self.pending_kind(window, tab, navigation)?;
         let committed_location = committed_location.into();
 
@@ -855,6 +892,7 @@ impl BrowserApp {
             }
         };
 
+        self.tab_mut(window, tab)?.committed_title = displayable_document_title(title);
         Ok(BrowserNavigationCommit {
             window,
             tab,

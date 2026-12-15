@@ -853,6 +853,17 @@ impl EngineHost {
         }))
     }
 
+    #[cfg(any(target_os = "windows", test))]
+    pub(crate) fn committed_document_title(
+        &self,
+        tab: TabId,
+    ) -> Result<Option<String>, EngineHostError> {
+        if self.committed_document_authority(tab)?.is_none() {
+            return Ok(None);
+        }
+        Ok(self.views.get(&tab).and_then(|hosted| hosted.view.document_title()))
+    }
+
     pub fn committed_internal_page_authority(
         &self,
         tab: TabId,
@@ -2163,6 +2174,9 @@ mod tests {
                     "text/css; charset=utf-8",
                     b"#paint{display:block;width:100px;height:40px;background:#00ff00}".to_vec(),
                 ),
+                Some("title") => (
+                    "<head><title>  Zorya &amp; Рарог </title></head><body>Document</body>".as_bytes().to_vec(),
+                ),
                 Some("scroll") => (
                     "text/html; charset=utf-8",
                     b"<div style=\"height:40px;background:#ff0000\"></div><div style=\"height:100px;background:#0000ff\"></div>".to_vec(),
@@ -2737,6 +2751,40 @@ mod tests {
         assert_eq!(host.committed_document_authority(tab).unwrap(), Some(document));
         assert_eq!(stats.lock().unwrap().starts, 2);
         assert_eq!(host.host.active_navigation_contexts(), 1);
+    }
+
+    #[test]
+    fn committed_title_is_observed_from_rarog_and_clears_on_replacement() {
+        let tab = initial_tab();
+        let (mut host, _) = engine_host_with_fixture(None);
+        host.create_view(tab).unwrap();
+        assert_eq!(host.committed_document_title(tab).unwrap(), None);
+        let request = host
+            .begin_navigation(tab, "https://same.example/title")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            host.poll_navigation(request).unwrap(),
+            EngineNavigationPoll::Committed { .. }
+        ));
+        assert_eq!(
+            host.committed_document_title(tab).unwrap().as_deref(),
+            Some("Zorya & Рарог")
+        );
+        let invalid = host
+            .begin_navigation(tab, "https://same.example/utf8-invalid")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            host.poll_navigation(invalid).unwrap(),
+            EngineNavigationPoll::Failed { .. }
+        ));
+        assert_eq!(
+            host.committed_document_title(tab).unwrap().as_deref(),
+            Some("Zorya & Рарог")
+        );
+        host.load_internal_page(tab, EngineInternalPage::Start).unwrap();
+        assert_eq!(host.committed_document_title(tab).unwrap(), None);
     }
 
     #[test]

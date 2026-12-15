@@ -7,6 +7,7 @@ pub struct TabStripItemSnapshot {
     committed_active: bool,
     pending_activation_target: bool,
     display_location: Option<String>,
+    display_title: Option<String>,
     loading: bool,
 }
 
@@ -25,6 +26,10 @@ impl TabStripItemSnapshot {
 
     pub fn display_location(&self) -> Option<&str> {
         self.display_location.as_deref()
+    }
+
+    pub fn display_title(&self) -> Option<&str> {
+        self.display_title.as_deref()
     }
 
     pub const fn loading(&self) -> bool {
@@ -82,6 +87,11 @@ impl BrowserWindow {
                 committed_active: committed_active == Some(tab.id()),
                 pending_activation_target: pending_target == Some(tab.id()),
                 display_location: tab.navigation().display_location().map(str::to_owned),
+                display_title: if tab.navigation().is_loading() {
+                    None
+                } else {
+                    tab.committed_title().map(str::to_owned)
+                },
                 loading: tab.navigation().is_loading(),
             })
             .collect();
@@ -266,6 +276,83 @@ mod tests {
             Some("https://pending.example/")
         );
         assert!(second_item.loading());
+    }
+
+    #[test]
+    fn title_tracks_only_successful_commits_and_falls_back_during_loading() {
+        let mut app = BrowserApp::bootstrap().unwrap();
+        let window = app.windows().next().unwrap().id();
+        let tab = app.window(window).unwrap().active_tab_id().unwrap();
+        let first = app
+            .begin_navigation(window, tab, "https://first.example/")
+            .unwrap()
+            .intent()
+            .id();
+        app.commit_navigation_with_title(
+            window,
+            tab,
+            first,
+            "https://first.example/",
+            Some(" First   page ".into()),
+        )
+        .unwrap();
+        let title = |app: &BrowserApp| {
+            app.window(window).unwrap().tab_strip_snapshot().items()[0]
+                .display_title()
+                .map(str::to_owned)
+        };
+        assert_eq!(title(&app).as_deref(), Some("First page"));
+        let stale = app
+            .begin_navigation(window, tab, "https://stale.example/")
+            .unwrap()
+            .intent()
+            .id();
+        let next = app
+            .begin_navigation(window, tab, "https://next.example/")
+            .unwrap()
+            .intent()
+            .id();
+        assert_eq!(title(&app), None);
+        assert!(app.commit_navigation_with_title(
+            window,
+            tab,
+            stale,
+            "https://stale.example/",
+            Some("Stale".into()),
+        ).is_err());
+        app.fail_navigation(window, tab, next, "fixture").unwrap();
+        assert_eq!(title(&app).as_deref(), Some("First page"));
+
+        for unsafe_title in ["", " ", "spoof\u{202e}text", "control\u{0007}"] {
+            let navigation = app
+                .begin_navigation(window, tab, "https://next.example/")
+                .unwrap()
+                .intent()
+                .id();
+            app.commit_navigation_with_title(
+                window,
+                tab,
+                navigation,
+                "https://next.example/",
+                Some(unsafe_title.into()),
+            )
+            .unwrap();
+            assert_eq!(title(&app), None);
+        }
+        let navigation = app
+            .begin_navigation(window, tab, "https://long.example/")
+            .unwrap()
+            .intent()
+            .id();
+        app.commit_navigation_with_title(
+            window,
+            tab,
+            navigation,
+            "https://long.example/",
+            Some("x".repeat(257)),
+        )
+        .unwrap();
+        assert_eq!(title(&app), None);
     }
 
     #[test]
