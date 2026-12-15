@@ -6778,9 +6778,10 @@ impl NativeShell {
                         }
                     }
                     Ok(_) => {}
-                    Err(error) => {
-                        self.fail(event_loop, format!("document resource lifecycle failed: {error}"))
-                    }
+                    Err(error) => self.fail(
+                        event_loop,
+                        format!("document resource lifecycle failed: {error}"),
+                    ),
                 }
             }
             WorkerEvent::NavigationFinished { target, outcome } => {
@@ -8165,20 +8166,19 @@ fn render_worker_main(
     }
 
     loop {
-        let command = if worker.has_pending_navigation()
-            || worker.engine.has_pending_document_resources()
-        {
-            match receiver.recv_timeout(NAVIGATION_POLL_INTERVAL) {
-                Ok(command) => Some(command),
-                Err(RecvTimeoutError::Timeout) => None,
-                Err(RecvTimeoutError::Disconnected) => return,
-            }
-        } else {
-            match receiver.recv() {
-                Ok(command) => Some(command),
-                Err(_) => return,
-            }
-        };
+        let command =
+            if worker.has_pending_navigation() || worker.engine.has_pending_document_resources() {
+                match receiver.recv_timeout(NAVIGATION_POLL_INTERVAL) {
+                    Ok(command) => Some(command),
+                    Err(RecvTimeoutError::Timeout) => None,
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
+            } else {
+                match receiver.recv() {
+                    Ok(command) => Some(command),
+                    Err(_) => return,
+                }
+            };
 
         if cancellation.is_cancelled() {
             return;

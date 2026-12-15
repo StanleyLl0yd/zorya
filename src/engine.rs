@@ -2744,7 +2744,11 @@ mod tests {
             .to_rgba8();
         host.complete_frame(frame).unwrap();
         assert_ne!(before, after);
-        assert!(after.chunks_exact(4).any(|pixel| pixel == [17, 119, 231, 255]));
+        assert!(
+            after
+                .chunks_exact(4)
+                .any(|pixel| pixel == [17, 119, 231, 255])
+        );
         host.load_internal_page(tab, EngineInternalPage::Start)
             .unwrap();
         assert_eq!(host.views.get(&tab).unwrap().image_pixels, 0);

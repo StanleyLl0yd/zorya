@@ -28,7 +28,10 @@ pub(super) struct PendingDocumentResource {
 }
 
 impl EngineHost {
-    pub(super) fn discover_document_resources(&mut self, tab: TabId) -> Result<(), EngineHostError> {
+    pub(super) fn discover_document_resources(
+        &mut self,
+        tab: TabId,
+    ) -> Result<(), EngineHostError> {
         if self.committed_document_authority(tab)?.is_none() {
             return Ok(());
         }
@@ -52,13 +55,17 @@ impl EngineHost {
 
     pub fn has_pending_document_resources(&self) -> bool {
         self.pending_document_resource.is_some()
-            || self.views.values().any(|view| !view.document_resources.is_empty())
+            || self
+                .views
+                .values()
+                .any(|view| !view.document_resources.is_empty())
     }
 
     // Poll at most one exchange per tick. The regular navigation transport remains asynchronous.
     pub fn poll_document_resources(
         &mut self,
-    ) -> Result<Option<(EngineCommittedDocumentAuthority, RequestDestination)>, EngineHostError> {
+    ) -> Result<Option<(EngineCommittedDocumentAuthority, RequestDestination)>, EngineHostError>
+    {
         if let Some(pending) = self.pending_document_resource {
             let tab = pending.document.tab();
             if self.committed_document_authority(tab)? != Some(pending.document) {
@@ -279,10 +286,7 @@ mod tests {
     #[test]
     fn installed_image_budget_is_bounded_per_document_and_browser() {
         assert_eq!(remaining_image_pixels(0, 0), MAX_DOCUMENT_IMAGE_PIXELS);
-        assert_eq!(
-            remaining_image_pixels(MAX_DOCUMENT_IMAGE_PIXELS - 3, 0),
-            3
-        );
+        assert_eq!(remaining_image_pixels(MAX_DOCUMENT_IMAGE_PIXELS - 3, 0), 3);
         assert_eq!(remaining_image_pixels(0, MAX_BROWSER_IMAGE_PIXELS - 2), 2);
         assert_eq!(remaining_image_pixels(MAX_DOCUMENT_IMAGE_PIXELS, 0), 0);
         assert_eq!(remaining_image_pixels(0, MAX_BROWSER_IMAGE_PIXELS), 0);
