@@ -79,19 +79,28 @@ jobs:
             throw "release notes are missing: $notes"
           }
 
+          # Query the repository by exact commit, not the latest successful runs of each workflow.
+          $history = gh api -H "Accept: application/vnd.github+json" --paginate --slurp "/repos/$env:GITHUB_REPOSITORY/actions/runs?head_sha=$mainSha&per_page=100"
+          if ($LASTEXITCODE -ne 0) {
+            throw "failed to inspect workflow history for main commit $mainSha"
+          }
+          $pages = ($history -join "`n") | ConvertFrom-Json -ErrorAction Stop
+          $runs = @($pages | ForEach-Object { $_.workflow_runs })
           foreach ($workflow in @("ci.yml", "release-candidate.yml", "security.yml", "codeql.yml")) {
-            $runs = gh api -H "Accept: application/vnd.github+json" "/repos/$env:GITHUB_REPOSITORY/actions/workflows/$workflow/runs?branch=main&status=success&per_page=100" | ConvertFrom-Json
-            if ($LASTEXITCODE -ne 0) {
-              throw "failed to inspect $workflow workflow history"
-            }
             $match = @(
-              $runs.workflow_runs | Where-Object {
-                ([string]$_.head_sha).ToLowerInvariant() -eq $mainSha -and $_.conclusion -eq "success"
+              $runs | Where-Object {
+                $_.path -ceq ".github/workflows/$workflow" -and
+                $_.head_branch -ceq "main" -and
+                $_.event -ceq "push" -and
+                ([string]$_.head_sha).ToLowerInvariant() -ceq $mainSha -and
+                $_.status -ceq "completed" -and
+                $_.conclusion -ceq "success"
               }
             )
             if ($match.Count -eq 0) {
-              throw "no successful $workflow run exists for main commit $mainSha"
+              throw "no successful $workflow push run exists for main commit $mainSha"
             }
+            Write-Output "release-gate $workflow verified: $($match[0].id)"
           }
 
           $existingTag = git ls-remote --tags origin "refs/tags/$tag"
