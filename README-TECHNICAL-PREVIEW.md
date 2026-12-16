@@ -2,7 +2,7 @@
   <img src="assets/branding/zorya-icon.png" alt="Zorya" width="160" height="160">
 </p>
 
-<h1 align="center">Zorya 0.3.0 Technical Preview</h1>
+<h1 align="center">Zorya 0.3.1 Technical Preview</h1>
 
 <p align="center">
   Early Windows technical preview powered by the Rarog Web Engine.
@@ -46,7 +46,7 @@ Explicit HTTP(S) startup navigation:
 
     zorya.exe --open https://example.com/
 
-This opens the requested document in the active startup tab, replacing its automatic restored-page reload while keeping the existing session and history. Input is validated using Rarog's canonical URL parser and the existing persistence size limits. Unsupported schemes, embedded credentials and malformed or oversized input fail before native startup. If the document fails to load, the browser keeps the native window and last committed page available, shows Navigation failed, and permits another address submission. The existing native HTTP smoke exercises successful startup, and the isolated address smoke rejects an unsupported initial response before retrying through presented chrome.
+This opens the requested document in the active startup tab, replacing its automatic restored-page reload while keeping the existing session and history. Input is validated using Rarog's canonical URL parser and the existing persistence size limits. Unsupported schemes, embedded credentials and malformed or oversized input fail before native startup. If the document fails to load, the browser keeps the native window and last committed page available, shows a bounded failure category, and permits another address submission. Focusing the address field after failure restores the failed target for editing or explicit retry. Each HTTP exchange has a 15-second connection deadline and a 60-second total deadline; backend error details are not exposed. System proxy auto-discovery is not enabled in this version. The existing native HTTP smoke exercises successful startup, and the isolated address smoke rejects an unsupported initial response before retrying through presented chrome.
 
 Click the address field or press Ctrl+L, Alt+D or F6, enter an absolute HTTP(S) URL or an unambiguous host (for example `example.com`) and press Enter. Host-only input defaults to HTTPS, including explicit host ports, and is never retried automatically over HTTP. Search text, ambiguous locations and unsupported schemes are rejected rather than sent to a search provider. The `--open` command still requires an explicit HTTP(S) URL. Escape cancels editing. After focusing the address field, click within the displayed text to position the caret or Shift-click to extend the selection. Ctrl+A selects all, Shift+Left/Right/Home/End selects a range for replacement or deletion, and F5 uses the same Reload/Stop action as Ctrl+R. The address editor displays its selected range and keeps UTF-8 character boundaries intact; typed input is still ASCII-only. Basic address editing, clickable tab selection/new/close and Back/Forward/Reload/Stop use the same product navigation state. Home or Alt+Home returns to the bundled start page in the current tab, preserving Back navigation. Ctrl+1 through Ctrl+8 select tabs by current full order, including tabs outside the visible strip; Ctrl+9 selects the last tab. Ctrl+PageUp/PageDown cycle through tabs. Unavailable tab numbers are ignored. The independent page-Origin row reflects the actual committed Rarog document, not an edited or pending address. The native address smoke exercises field hit testing, rejection of an unsupported scheme, HTTP navigation, post-commit presentation, vertical root scrolling, Save/Remove, bookmark filter rejection/clear/match and fresh navigation from the actual presented bookmark and history lists.
 
@@ -66,7 +66,7 @@ To verify the packaged version without opening a window:
 
 Expected output for the current package version:
 
-    Zorya 0.3.0
+    Zorya 0.3.1
 
 The browser also materializes restored background tabs on selection or active-tab close fallback, replaying the committed location through Rarog on demand.
 

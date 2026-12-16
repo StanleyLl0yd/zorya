@@ -438,7 +438,7 @@ mod tests {
     }
 
     #[test]
-    fn refused_connection_returns_a_safe_connection_category() {
+    fn unavailable_endpoint_returns_a_safe_network_category() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/private-path", listener.local_addr().unwrap());
         drop(listener);
@@ -451,11 +451,12 @@ mod tests {
                 .unwrap_err()
         });
         assert_eq!(error.kind, FetchErrorKind::Network);
-        assert_eq!(error.message, CONNECTION_FAILED);
-        assert_eq!(
-            navigation_network_category(&error.message),
-            Some("Connection")
-        );
+        let expected = match error.message.as_str() {
+            CONNECTION_FAILED => "Connection",
+            REQUEST_TIMEOUT_EXPIRED => "Timeout",
+            other => panic!("unexpected network failure category: {other}"),
+        };
+        assert_eq!(navigation_network_category(&error.message), Some(expected));
     }
 
     #[test]

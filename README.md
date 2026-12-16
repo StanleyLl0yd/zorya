@@ -96,7 +96,7 @@ The Windows executable uses the GUI subsystem for ordinary launch without a cons
 
 ## Technical Preview release
 
-Zorya Technical Preview packages target Windows 10/11 x86-64 and are intentionally not described as general-purpose or production-ready browsers. The 0.3.0 candidate is described in [release notes](docs/releases/0.3.0.md); public availability is determined by the [GitHub Releases page](https://github.com/StanleyLl0yd/zorya/releases). The historical [0.1.0 prerelease](https://github.com/StanleyLl0yd/zorya/releases/tag/v0.1.0) remains immutable.
+Zorya Technical Preview packages target Windows 10/11 x86-64 and are intentionally not described as general-purpose or production-ready browsers. The 0.3.1 candidate is described in [release notes](docs/releases/0.3.1.md); public availability is determined by the [GitHub Releases page](https://github.com/StanleyLl0yd/zorya/releases). The historical [0.1.0 prerelease](https://github.com/StanleyLl0yd/zorya/releases/tag/v0.1.0) remains immutable.
 
 The release-candidate workflow builds `target/release/zorya.exe` from the locked dependency graph, verifies the exact Cargo/binary version, runs the release-mode native smoke matrix, generates a dependency license bundle, packages the executable with preview notes and licenses, records a SHA-256 digest, extracts the resulting ZIP, and repeats packaged verification before retaining the candidate artifact.
 
