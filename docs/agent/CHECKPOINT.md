@@ -1,5 +1,30 @@
 # Development checkpoint — 2026-12-16
 
+## 0.3.0 publication remediation
+
+Live qualification ledger: [#225](https://github.com/StanleyLl0yd/zorya/issues/225).
+Owner authorizes ordinary 0.3.0 publication before physical acceptance, which
+remains pending (comment 7767725033). No exception to automated or audit gates.
+
+- Signed main ec3d846a24b8d0ea67ec2e40d84a36380258e942 integrated #252,
+  independently CI49771193418, Security49771193225, CodeQL49771193414,
+  RC49771193194 all SUCCESS. Final candidate artifact16986001928 verified.
+- Publish Release 49777447203 attempts 1 and 2 failed before build:
+  the per-workflow history query did not return the existing successful
+  release-candidate.yml run for exact main. No tag or release created.
+- Remediation: query paginated repository workflow history by exact SHA,
+  require exact workflow path, main branch, push event, completed/success
+  for all four gates. Keep fail-closed behavior and all permissions.
+  No product/dependency or version changes. Require protected PR integration,
+  fresh exact-main gates, final audit reconciliation, then nonforce advance
+  existing release-publish/v0.3.0 branch to the new exact main if tag/release
+  still absent. Verify actual publication and physical acceptance.
+- Rarog upstream 8c6b12cb4fb99e8e35204bc166719571fe20335d independently
+  qualified all six gates; #373/#374 improve attribute selectors and hidden
+  content. Defer integration until 0.3.0 publication completes.
+
+## Prior candidate evidence
+
 ## Current 0.3.0 candidate
 
 Live qualification ledger: [#225](https://github.com/StanleyLl0yd/zorya/issues/225).
