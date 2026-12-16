@@ -422,8 +422,8 @@ mod tests {
         let url = serve_once(response.to_vec(), Duration::from_millis(500));
         let runtime = Builder::new_current_thread().enable_all().build().unwrap();
         let error = runtime.block_on(async {
-            let client = build_client(Duration::from_secs(2), Duration::from_millis(100))
-                .expect("client");
+            let client =
+                build_client(Duration::from_secs(2), Duration::from_millis(100)).expect("client");
             execute_request(client, request(&url, 1024))
                 .await
                 .unwrap_err()
@@ -444,15 +444,18 @@ mod tests {
         drop(listener);
         let runtime = Builder::new_current_thread().enable_all().build().unwrap();
         let error = runtime.block_on(async {
-            let client = build_client(Duration::from_secs(2), Duration::from_secs(3))
-                .expect("client");
+            let client =
+                build_client(Duration::from_secs(2), Duration::from_secs(3)).expect("client");
             execute_request(client, request(&url, 1024))
                 .await
                 .unwrap_err()
         });
         assert_eq!(error.kind, FetchErrorKind::Network);
         assert_eq!(error.message, CONNECTION_FAILED);
-        assert_eq!(navigation_network_category(&error.message), Some("Connection"));
+        assert_eq!(
+            navigation_network_category(&error.message),
+            Some("Connection")
+        );
     }
 
     #[test]

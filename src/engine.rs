@@ -12,8 +12,8 @@ use rarog_engine::{
     ResourceRequest, View, ViewId, ViewOptions,
 };
 use rarog_fetch::{
-    CredentialsMode, FetchError, FetchErrorKind, FetchLimits, FetchMethod, FetchRequest, HeaderList,
-    NetworkCapability, NetworkPoll, RedirectMode, RequestDestination, RequestMode,
+    CredentialsMode, FetchError, FetchErrorKind, FetchLimits, FetchMethod, FetchRequest,
+    HeaderList, NetworkCapability, NetworkPoll, RedirectMode, RequestDestination, RequestMode,
 };
 use rarog_host::{
     HostControlErrorKind, HostControlPlane, NavigationContextCapability, NavigationContextId,
@@ -1488,9 +1488,11 @@ impl EngineHost {
                     .close_navigation_context(pending.context)
                     .map_err(|close| EngineHostError::Host(close.to_string()))?;
                 if let HostControlErrorKind::Fetch(kind) = error.kind {
-                    let category = (kind == FetchErrorKind::Network)
-                        .then(|| navigation_network_category(&error.message))
-                        .flatten();
+                    let category = if kind == FetchErrorKind::Network {
+                        navigation_network_category(&error.message)
+                    } else {
+                        None
+                    };
                     let message = match category {
                         Some(category) => format!("Network navigation failed: {category}"),
                         None => format!("Network navigation failed: {kind:?}"),
@@ -2169,7 +2171,9 @@ mod tests {
                 .ok_or_else(|| FetchError::network("unknown fixture ticket"))?;
             let path = request.url().as_str().rsplit('/').next();
             if path == Some("connection-failure") {
-                return Err(FetchError::network(crate::http_transport::CONNECTION_FAILED));
+                return Err(FetchError::network(
+                    crate::http_transport::CONNECTION_FAILED,
+                ));
             }
             let redirect = match path {
                 Some("redirect-first") => Some((302, "/redirect-second")),
