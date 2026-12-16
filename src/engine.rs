@@ -1,5 +1,5 @@
 use crate::TabId;
-use crate::http_transport::HttpTransport;
+use crate::http_transport::{HttpTransport, navigation_network_category};
 use crate::privileged_request::{
     MAX_PRIVILEGED_NETWORK_BODY_BYTES, MAX_PRIVILEGED_NETWORK_HEADER_BYTES,
     MAX_PRIVILEGED_NETWORK_HEADERS,
@@ -12,7 +12,7 @@ use rarog_engine::{
     ResourceRequest, View, ViewId, ViewOptions,
 };
 use rarog_fetch::{
-    CredentialsMode, FetchError, FetchLimits, FetchMethod, FetchRequest, HeaderList,
+    CredentialsMode, FetchError, FetchErrorKind, FetchLimits, FetchMethod, FetchRequest, HeaderList,
     NetworkCapability, NetworkPoll, RedirectMode, RequestDestination, RequestMode,
 };
 use rarog_host::{
@@ -1488,9 +1488,14 @@ impl EngineHost {
                     .close_navigation_context(pending.context)
                     .map_err(|close| EngineHostError::Host(close.to_string()))?;
                 if let HostControlErrorKind::Fetch(kind) = error.kind {
-                    Ok(EngineNavigationPoll::Failed {
-                        message: format!("Network navigation failed: {kind:?}"),
-                    })
+                    let category = (kind == FetchErrorKind::Network)
+                        .then(|| navigation_network_category(&error.message))
+                        .flatten();
+                    let message = match category {
+                        Some(category) => format!("Network navigation failed: {category}"),
+                        None => format!("Network navigation failed: {kind:?}"),
+                    };
+                    Ok(EngineNavigationPoll::Failed { message })
                 } else {
                     Err(EngineHostError::Host(error.to_string()))
                 }
@@ -2163,6 +2168,9 @@ mod tests {
                 .remove(&ticket)
                 .ok_or_else(|| FetchError::network("unknown fixture ticket"))?;
             let path = request.url().as_str().rsplit('/').next();
+            if path == Some("connection-failure") {
+                return Err(FetchError::network(crate::http_transport::CONNECTION_FAILED));
+            }
             let redirect = match path {
                 Some("redirect-first") => Some((302, "/redirect-second")),
                 Some("redirect-second") => Some((307, "/target")),
@@ -3373,6 +3381,21 @@ mod tests {
         assert_eq!(
             host.committed_document_authority(tab)
                 .expect("authority after failure"),
+            Some(committed_authority)
+        );
+
+        let failing = host
+            .begin_navigation(tab, "https://failing.example/connection-failure")
+            .expect("begin connection failure")
+            .expect("forwarded");
+        assert!(matches!(
+            host.poll_navigation(failing).expect("connection failure"),
+            EngineNavigationPoll::Failed { message }
+                if message == "Network navigation failed: Connection"
+        ));
+        assert_eq!(host.host.active_navigation_contexts(), 1);
+        assert_eq!(
+            host.committed_document_authority(tab).unwrap(),
             Some(committed_authority)
         );
     }

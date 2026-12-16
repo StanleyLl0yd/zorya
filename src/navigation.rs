@@ -126,6 +126,12 @@ impl NavigationFailure {
     pub(crate) fn chrome_status(&self) -> &'static str {
         match self.message.as_str() {
             "Network navigation failed: Network" => "Network error",
+            "Network navigation failed: Connection" => "Connection failed",
+            "Network navigation failed: Timeout" => "Network timeout",
+            "Network navigation failed: Request" => "HTTP request failed",
+            "Network navigation failed: ResponseBody" => "Response read failed",
+            "Network navigation failed: ResponseHeader" => "Unsupported header",
+            "Network navigation failed: ClientInitialization" => "Network client failed",
             "Network navigation failed: Policy" | "Document navigation failed: FetchPolicy" => {
                 "Network policy"
             }

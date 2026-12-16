@@ -2,6 +2,18 @@
 
 ## Public navigation remediation (active)
 
+- #257 protected squash integrated at signed main 36372d30e278b253c21356102e107dcf92af1604,
+  tree b2e9e59703b92dc7a86c43bfeb3421b7bf9bcd6a. Exact PR candidate a0128051
+  all five mandatory workflows PASS; public compatibility49798229979 also
+  PASS on Example Domain, IANA reserved domains, RFC 9110 (3/3 fresh native
+  presentations). Candidate artifact16998996715 available for physical testing.
+  Independent main CI49802916335, Security49802916168, CodeQL49802916146,
+  RC49802916255 running when recorded. No physical fix claim.
+- Next: bounded transport deadlines and safe connection/timeout/response
+  failure categories through existing Host contract; no routing, proxy, TLS,
+  dependency, Rarog or privilege changes. Test actual local timeout/refusal,
+  exact authority preservation and chrome categories. #256 remains open.
+
 - Ordinary 0.3.0 published at exact 63a1e2eef99d17d28c784c1408b466aa6189d5b9;
   publication run49782401665 SUCCESS, immutable tag retained.
 - Physical public browsing FAILED: owner screenshot retained Start/about:blank
