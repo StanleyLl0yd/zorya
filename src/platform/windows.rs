@@ -1329,18 +1329,17 @@ impl NativeShell {
     fn toggle_active_committed_bookmark(
         &mut self,
     ) -> Result<Option<ProfileBookmarkToggleOutcome>, String> {
-        let location = self
+        let target = self
             .browser
             .window(self.browser_window)
-            .and_then(|window| window.active_committed_location())
-            .map(str::to_owned);
-        let Some(location) = location else {
+            .and_then(|window| window.active_committed_bookmark_target());
+        let Some((location, title)) = target else {
             return Ok(None);
         };
         let profile = self.active_profile_id()?;
         let outcome = self
             .profile_runtime
-            .toggle_bookmark(profile, "", location)
+            .toggle_bookmark(profile, title.to_owned(), location.to_owned())
             .map_err(|error| format!("failed to toggle active committed bookmark: {error}"))?;
         self.drive_bookmarks_save(ProfileBookmarksSaveUrgency::Normal)?;
         Ok(Some(outcome))
@@ -5602,6 +5601,20 @@ impl NativeShell {
         if self.library_chrome()?.bookmarked != Some(true) {
             return Err("library smoke did not save the committed page".into());
         }
+        let profile = self.active_profile_id()?;
+        if !self
+            .profile_runtime
+            .active_bookmarks(profile)
+            .map_err(|error| error.to_string())?
+            .bookmarks()
+            .iter()
+            .any(|bookmark| {
+                Some(bookmark.location()) == self.http_smoke_location.as_deref()
+                    && bookmark.title() == "HTTP target"
+            })
+        {
+            return Err("library smoke did not save the committed page title".into());
+        }
         self.click_library_smoke_button(
             event_loop,
             ChromeAction::ToggleLibrary(LibraryKind::Bookmarks),
@@ -5705,7 +5718,7 @@ impl NativeShell {
                     .as_mut()
                     .filter(|editor| editor.target == target)
                     .ok_or_else(|| "bookmark name smoke lost its editor".to_string())?;
-                if !editor.text().is_empty() || !editor.insert("Fixture title") {
+                if editor.text() != "HTTP target" || !editor.insert("Fixture title") {
                     return Err("bookmark name smoke could not edit the fixture".into());
                 }
                 self.redraw_chrome();
