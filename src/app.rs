@@ -307,6 +307,16 @@ impl BrowserWindow {
             .map(HistoryEntry::location)
     }
 
+    pub fn active_committed_bookmark_target(&self) -> Option<(&str, &str)> {
+        let tab = self.active_tab()?;
+        let location = tab.navigation().current_entry()?.location();
+        let title = tab
+            .committed_title()
+            .filter(|title| title.is_ascii())
+            .unwrap_or_default();
+        Some((location, title))
+    }
+
     pub const fn address_bar(&self) -> &AddressBarState {
         &self.address_bar
     }
@@ -2305,6 +2315,54 @@ mod tests {
                 expected: None,
                 actual: stopped,
             })
+        );
+    }
+
+    #[test]
+    fn bookmark_target_pairs_committed_location_with_safe_title() {
+        let mut app = BrowserApp::bootstrap().unwrap();
+        let window = app.windows().next().unwrap().id();
+        let tab = app.window(window).unwrap().active_tab_id().unwrap();
+        let first = app
+            .begin_navigation(window, tab, "https://first.example/")
+            .unwrap()
+            .intent()
+            .id();
+        app.commit_navigation(window, tab, first, "https://first.example/")
+            .unwrap();
+        app.observe_committed_title(window, tab, first, Some(" First  page ".into()))
+            .unwrap();
+        app.begin_address_bar_edit(window).unwrap();
+        app.set_address_bar_text(window, "https://typed.invalid/")
+            .unwrap();
+        let next = app
+            .begin_navigation(window, tab, "https://next.example/")
+            .unwrap()
+            .intent()
+            .id();
+        assert_eq!(
+            app.window(window).unwrap().active_committed_bookmark_target(),
+            Some(("https://first.example/", "First page"))
+        );
+        app.commit_navigation(window, tab, next, "https://next.example/")
+            .unwrap();
+        assert!(
+            !app.observe_committed_title(window, tab, first, Some("Stale".into()))
+                .unwrap()
+        );
+        for title in ["", "spoof\u{202e}text", "Unicode \u{0416}"] {
+            app.observe_committed_title(window, tab, next, Some(title.into()))
+                .unwrap();
+            assert_eq!(
+                app.window(window).unwrap().active_committed_bookmark_target(),
+                Some(("https://next.example/", ""))
+            );
+        }
+        app.observe_committed_title(window, tab, next, Some("Next page".into()))
+            .unwrap();
+        assert_eq!(
+            app.window(window).unwrap().active_committed_bookmark_target(),
+            Some(("https://next.example/", "Next page"))
         );
     }
 

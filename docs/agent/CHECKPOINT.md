@@ -1,6 +1,28 @@
 # Development checkpoint — 2026-12-16
 
-## 0.3.0 publication remediation
+## Post-0.3.0 browser development
+
+Live qualification ledger: [#225](https://github.com/StanleyLl0yd/zorya/issues/225).
+- Ordinary v0.3.0 published 2026-12-16 at 11:13:57 UTC, release 484673244;
+  tag points to signed 63a1e2eef99d17d28c784c1408b466aa6189d5b9.
+  Publication run 49782401665 build/attest/publish jobs all SUCCESS.
+  Published ZIP asset 890091214, metadata SHA-256
+  4ff1e6b240f264bbc320cc6c504c836338c906a1ef1f6cf5f43d10b4da01fa6f.
+  Physical Windows acceptance remains pending under the release-specific
+  owner-approved ordering; do not republish or move the tag.
+- #254 integrated signed main 6b1e3ce84288c94d9b479eaea07f6f029e31c828,
+  tree 9c3e7ed120183275380832dc505d4788395bd258. Independent CI49787200615,
+  Security49787200395, CodeQL49787200552, RC49787200444 all SUCCESS.
+  Exact Rarog pin 8c6b12cb4fb99e8e35204bc166719571fe20335d remains current
+  upstream main; attribute selectors and hidden content now integrated.
+- Next product slice: initialize new bookmark names from exact active committed
+  safe ASCII titles, preserve the URL, removal semantics, profile persistence
+  and existing empty fallback. Portable navigation/title tests and existing
+  Windows library smoke cover the behavior. Require all exact PR gates and
+  independent main verification before claiming integrated. No dependency,
+  version, Web privilege or workflow changes.
+
+## Historical publication remediation
 
 Live qualification ledger: [#225](https://github.com/StanleyLl0yd/zorya/issues/225).
 Owner authorizes ordinary 0.3.0 publication before physical acceptance, which
