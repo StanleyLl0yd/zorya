@@ -48,7 +48,7 @@ The first interactive slice (#245) routes supported same-origin painted links th
 
 ### Immediate remediation after 0.3.0
 
-Physical public navigation failed in 0.3.0 ([#256](https://github.com/StanleyLl0yd/zorya/issues/256)). Prioritize actual external navigation and exact failure diagnosis over library polish. Preserve the committed page on failure, display safe categories, and permit explicit retry of the failed target. Require representative public HTTPS and physical Windows evidence before declaring remediation complete. The immutable 0.3.0 tag remains unchanged.
+Physical public navigation failed in 0.3.0 ([#256](https://github.com/StanleyLl0yd/zorya/issues/256)). Prioritize actual external navigation and exact failure diagnosis over library polish. Preserve the committed page on failure, display safe categories, and permit explicit retry of the failed target. Require representative public HTTPS and physical Windows evidence before declaring remediation complete. The immutable 0.3.0 tag remains unchanged. The owner requested ordinary 0.3.1 publication before retesting on physical Windows (qualification ledger #225, comment 7773766491); all technical publication gates remain mandatory.
 
 ### Ordinary browsing scenarios
 

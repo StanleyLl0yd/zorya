@@ -1,6 +1,33 @@
 # Development checkpoint — 2026-12-16
 
-## Public navigation remediation (active)
+## Public navigation remediation / 0.3.1 release (active)
+
+- Owner requests ordinary 0.3.1 publication before physical retest (ledger #225
+  comment7773766491). All technical gates and whole-tree audit remain required.
+- Exact main36372d30e278b253c21356102e107dcf92af1604 independent CI49802916335,
+  Security49802916168, CodeQL49802916146, RC49802916255 all SUCCESS.
+- #258 head edbbbefa: five workflows PASS including public HTTPS; CI49803628740
+  FAIL solely on closed loopback endpoint returning Timeout instead of Connection
+  on Windows. Both are valid platform outcomes; constrain fixture to those two
+  exact categories, retain deterministic deadline and authority tests. Bump only
+  the root Cargo version to 0.3.1, update package README and release notes.
+  No dependency versions, Rarog revision, proxy/TLS policy or workflows changed.
+  Freeze other work. Reconcile full prior audited tree with exact candidate,
+  review all changed paths plus workflow/dependency permissions; qualify PR,
+  protected squash, verify exact-main four gates, then create publication ref
+  only if tag/release absent. Do not claim physical issue #256 resolved.
+
+- #257 protected squash integrated at signed main 36372d30e278b253c21356102e107dcf92af1604,
+  tree b2e9e59703b92dc7a86c43bfeb3421b7bf9bcd6a. Exact PR candidate a0128051
+  all five mandatory workflows PASS; public compatibility49798229979 also
+  PASS on Example Domain, IANA reserved domains, RFC 9110 (3/3 fresh native
+  presentations). Candidate artifact16998996715 available for physical testing.
+  Independent main CI49802916335, Security49802916168, CodeQL49802916146,
+  RC49802916255 all SUCCESS. No physical fix claim.
+- Next: bounded transport deadlines and safe connection/timeout/response
+  failure categories through existing Host contract; no routing, proxy, TLS,
+  dependency, Rarog or privilege changes. Test actual local timeout/refusal,
+  exact authority preservation and chrome categories. #256 remains open.
 
 - Ordinary 0.3.0 published at exact 63a1e2eef99d17d28c784c1408b466aa6189d5b9;
   publication run49782401665 SUCCESS, immutable tag retained.

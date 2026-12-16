@@ -9,12 +9,45 @@ use std::num::NonZeroU64;
 use std::sync::mpsc as std_mpsc;
 use std::task::Poll;
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 use tokio::runtime::Builder;
 use tokio::sync::{mpsc, watch};
 
 const MAX_IN_FLIGHT: usize = 64;
 const COMMAND_QUEUE_CAPACITY: usize = MAX_IN_FLIGHT;
 const COMPLETION_QUEUE_CAPACITY: usize = MAX_IN_FLIGHT;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+
+pub(crate) const CONNECTION_FAILED: &str = "HTTP connection failed";
+const REQUEST_TIMEOUT_EXPIRED: &str = "HTTP request timed out";
+const REQUEST_FAILED: &str = "HTTP request failed";
+const BODY_FAILED: &str = "HTTP response body failed";
+const HEADER_FAILED: &str = "HTTP response header unsupported";
+const CLIENT_FAILED: &str = "HTTP client initialization failed";
+
+pub(crate) fn navigation_network_category(detail: &str) -> Option<&'static str> {
+    match detail {
+        CONNECTION_FAILED => Some("Connection"),
+        REQUEST_TIMEOUT_EXPIRED => Some("Timeout"),
+        REQUEST_FAILED => Some("Request"),
+        BODY_FAILED => Some("ResponseBody"),
+        HEADER_FAILED => Some("ResponseHeader"),
+        CLIENT_FAILED => Some("ClientInitialization"),
+        _ => None,
+    }
+}
+
+fn request_error(error: &reqwest::Error, fallback: &'static str) -> FetchError {
+    let detail = if error.is_timeout() {
+        REQUEST_TIMEOUT_EXPIRED
+    } else if error.is_connect() {
+        CONNECTION_FAILED
+    } else {
+        fallback
+    };
+    FetchError::network(detail)
+}
 
 struct TransportCommand {
     ticket: NetworkTicket,
@@ -175,7 +208,7 @@ fn transport_worker_main(
     }
 
     runtime.block_on(async move {
-        let client = build_client().map_err(|error| error.to_string());
+        let client = build_client(CONNECT_TIMEOUT, REQUEST_TIMEOUT);
 
         while let Some(command) = commands.recv().await {
             let completions = completions.clone();
@@ -186,13 +219,11 @@ fn transport_worker_main(
                         run_request(client, command, completions).await;
                     });
                 }
-                Err(message) => {
+                Err(_) => {
                     let _ = completions
                         .send(TransportCompletion {
                             ticket: command.ticket,
-                            result: Err(FetchError::network(format!(
-                                "failed to initialize HTTP client: {message}"
-                            ))),
+                            result: Err(FetchError::network(CLIENT_FAILED)),
                         })
                         .await;
                 }
@@ -201,8 +232,13 @@ fn transport_worker_main(
     });
 }
 
-fn build_client() -> Result<Client, reqwest::Error> {
+fn build_client(
+    connect_timeout: Duration,
+    request_timeout: Duration,
+) -> Result<Client, reqwest::Error> {
     Client::builder()
+        .connect_timeout(connect_timeout)
+        .timeout(request_timeout)
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
         .no_gzip()
@@ -280,7 +316,7 @@ async fn execute_request(
     let mut response = builder
         .send()
         .await
-        .map_err(|error| FetchError::network(format!("HTTP request failed: {error}")))?;
+        .map_err(|error| request_error(&error, REQUEST_FAILED))?;
     if response.url().as_str() != response_url.as_str() {
         return Err(FetchError::network(
             "HTTP backend changed the response URL while redirects are disabled",
@@ -290,12 +326,9 @@ async fn execute_request(
     let status = response.status().as_u16();
     let mut headers = HeaderList::default();
     for (name, value) in response.headers() {
-        let value = value.to_str().map_err(|error| {
-            FetchError::network(format!(
-                "HTTP response header '{}' is not representable by the Rarog header contract: {error}",
-                name.as_str()
-            ))
-        })?;
+        let value = value
+            .to_str()
+            .map_err(|_| FetchError::network(HEADER_FAILED))?;
         headers.append(name.as_str(), value)?;
     }
 
@@ -303,7 +336,7 @@ async fn execute_request(
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|error| FetchError::network(format!("HTTP response body failed: {error}")))?
+        .map_err(|error| request_error(&error, BODY_FAILED))?
     {
         let required = body.len().checked_add(chunk.len()).ok_or_else(|| {
             FetchError::new(
@@ -331,7 +364,7 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::thread;
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     fn request(url: &str, max_response_body_bytes: usize) -> NetworkRequest {
         let url = WebUrl::parse(url).expect("request URL");
@@ -381,6 +414,49 @@ mod tests {
                 NetworkPoll::Complete(response) => return Ok(response),
             }
         }
+    }
+
+    #[test]
+    fn request_deadline_returns_a_safe_timeout_category() {
+        let response = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
+        let url = serve_once(response.to_vec(), Duration::from_millis(500));
+        let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+        let error = runtime.block_on(async {
+            let client =
+                build_client(Duration::from_secs(2), Duration::from_millis(100)).expect("client");
+            execute_request(client, request(&url, 1024))
+                .await
+                .unwrap_err()
+        });
+        assert_eq!(error.kind, FetchErrorKind::Network);
+        assert_eq!(error.message, REQUEST_TIMEOUT_EXPIRED);
+        assert_eq!(navigation_network_category(&error.message), Some("Timeout"));
+        assert_eq!(
+            navigation_network_category("HTTP connection failed: private URL"),
+            None
+        );
+    }
+
+    #[test]
+    fn unavailable_endpoint_returns_a_safe_network_category() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/private-path", listener.local_addr().unwrap());
+        drop(listener);
+        let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+        let error = runtime.block_on(async {
+            let client =
+                build_client(Duration::from_secs(2), Duration::from_secs(3)).expect("client");
+            execute_request(client, request(&url, 1024))
+                .await
+                .unwrap_err()
+        });
+        assert_eq!(error.kind, FetchErrorKind::Network);
+        let expected = match error.message.as_str() {
+            CONNECTION_FAILED => "Connection",
+            REQUEST_TIMEOUT_EXPIRED => "Timeout",
+            other => panic!("unexpected network failure category: {other}"),
+        };
+        assert_eq!(navigation_network_category(&error.message), Some(expected));
     }
 
     #[test]

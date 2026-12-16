@@ -1479,6 +1479,8 @@ mod tests {
         let target = "https://failed.example/";
         for (message, expected) in [
             ("Network navigation failed: Network", "Network error"),
+            ("Network navigation failed: Connection", "Connection failed"),
+            ("Network navigation failed: Timeout", "Network timeout"),
             (
                 "Document navigation failed: UnsupportedEncoding",
                 "Unsupported encoding",
