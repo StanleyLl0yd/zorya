@@ -189,17 +189,21 @@ fn paint_header(frame: &ChromeFrame, font: &ChromeFont, origin: &str) -> HeaderI
         }
     }
     let status = if frame.invalid {
-        "Invalid site/URL | "
+        "Invalid site/URL"
     } else if frame.loading {
-        "Loading | "
-    } else if frame.failed {
-        "Navigation failed | "
+        "Loading"
+    } else if let Some(status) = frame.failure_status {
+        status
     } else if frame.editing {
-        "Enter URL | "
+        "Enter URL"
     } else {
         ""
     };
-    let label = format!("{status}Page: {origin}");
+    let label = if status.is_empty() {
+        format!("Page: {origin}")
+    } else {
+        format!("{status} | Page: {origin}")
+    };
     image.text(
         font,
         6,
@@ -208,7 +212,7 @@ fn paint_header(frame: &ChromeFrame, font: &ChromeFont, origin: &str) -> HeaderI
             &label,
             frame.layout.logical_width().saturating_sub(12) as usize / CELL_WIDTH as usize,
         ),
-        if frame.loading || frame.invalid || frame.failed {
+        if frame.loading || frame.invalid || frame.failure_status.is_some() {
             AMBER
         } else {
             MUTED

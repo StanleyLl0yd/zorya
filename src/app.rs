@@ -326,7 +326,14 @@ impl BrowserWindow {
     fn begin_address_bar_edit(&mut self) -> Option<TabId> {
         let tab = self.active_tab()?;
         let tab_id = tab.id();
-        let text = tab.navigation().display_location().unwrap_or("").to_owned();
+        let navigation = tab.navigation();
+        let text = navigation
+            .last_failure()
+            .filter(|_| !navigation.is_loading())
+            .map(NavigationFailure::requested_location)
+            .or_else(|| navigation.display_location())
+            .unwrap_or("")
+            .to_owned();
         self.address_bar.begin(tab_id, text);
         Some(tab_id)
     }
@@ -1456,6 +1463,70 @@ mod tests {
             app.window(window).expect("window").address_bar_text(),
             "https://committed.example/final"
         );
+    }
+
+    #[test]
+    fn failed_navigation_keeps_committed_address_but_focus_restores_failed_target() {
+        let mut app = BrowserApp::bootstrap().unwrap();
+        let (window, tab) = bootstrap_ids(&app);
+        let first = app
+            .begin_navigation(window, tab, "https://first.example/")
+            .unwrap()
+            .intent()
+            .id();
+        app.commit_navigation(window, tab, first, "https://first.example/")
+            .unwrap();
+        let target = "https://failed.example/";
+        for (message, expected) in [
+            ("Network navigation failed: Network", "Network error"),
+            (
+                "Document navigation failed: UnsupportedEncoding",
+                "Unsupported encoding",
+            ),
+            (
+                "Document navigation failed: RedirectBlocked",
+                "Redirect blocked",
+            ),
+            (
+                "Network navigation failed: Network secret",
+                "Navigation failed",
+            ),
+        ] {
+            let failed = app
+                .begin_navigation(window, tab, target)
+                .unwrap()
+                .intent()
+                .id();
+            app.fail_navigation(window, tab, failed, message).unwrap();
+            let state = app.window(window).unwrap();
+            assert_eq!(state.address_bar_text(), "https://first.example/");
+            assert_eq!(
+                state.active_committed_location(),
+                Some("https://first.example/")
+            );
+            let failure = state
+                .active_tab()
+                .unwrap()
+                .navigation()
+                .last_failure()
+                .unwrap();
+            assert_eq!(failure.chrome_status(), expected);
+            app.begin_address_bar_edit(window).unwrap();
+            assert_eq!(app.window(window).unwrap().address_bar_text(), target);
+            app.cancel_address_bar_edit(window).unwrap();
+            assert_eq!(
+                app.window(window).unwrap().address_bar_text(),
+                "https://first.example/"
+            );
+        }
+        let next = app
+            .begin_navigation(window, tab, target)
+            .unwrap()
+            .intent()
+            .id();
+        app.commit_navigation(window, tab, next, target).unwrap();
+        let state = app.window(window).unwrap().active_tab().unwrap();
+        assert!(state.navigation().last_failure().is_none());
     }
 
     #[test]

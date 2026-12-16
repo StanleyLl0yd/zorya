@@ -6,6 +6,15 @@ on:
     paths:
       - ".github/workflows/public-document-compatibility.yml"
       - ".github/scripts/smoke-public-documents.ps1"
+      - "src/engine.rs"
+      - "src/engine/**"
+      - "src/http_transport.rs"
+      - "src/navigation.rs"
+      - "src/platform/windows.rs"
+      - "src/platform/chrome_layout.rs"
+      - "src/platform/chrome_renderer.rs"
+      - "Cargo.toml"
+      - "Cargo.lock"
   workflow_dispatch:
 
 concurrency:

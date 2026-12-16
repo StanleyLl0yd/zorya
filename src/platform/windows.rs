@@ -1530,7 +1530,7 @@ impl NativeShell {
                     && tab.navigation().history().len() == history_len
             });
             let chrome_matches = self.presented_chrome.as_ref().is_some_and(|frame| {
-                frame.tab == self.tab && frame.address == expected && !frame.failed
+                frame.tab == self.tab && frame.address == expected && frame.failure_status.is_none()
             });
             if active != Some(self.tab)
                 || self.presentation.content() != WebContentPresentation::Tab(self.tab)
@@ -5933,7 +5933,7 @@ impl NativeShell {
                     || home_available(window)
                     || !self.presented_chrome.as_ref().is_some_and(|frame| {
                         !frame.loading
-                            && !frame.failed
+                            && frame.failure_status.is_none()
                             && !frame.editing
                             && frame.address == START_LOCATION
                             && frame.buttons.iter().any(|button| {
@@ -6047,7 +6047,7 @@ impl NativeShell {
                     || !self.presented_chrome.as_ref().is_some_and(|frame| {
                         frame.tab == self.tab
                             && !frame.loading
-                            && !frame.failed
+                            && frame.failure_status.is_none()
                             && !frame.editing
                             && Some(frame.address.as_str()) == expected
                     })
@@ -6112,6 +6112,10 @@ impl NativeShell {
             f64::from((frame.address_rect.y + 8) * scale),
         ));
         self.handle_chrome_click(event_loop)?;
+        if self.current_address_edit() != Some(location.as_str()) {
+            return Err("address smoke did not restore the failed target".into());
+        }
+        self.edit_address_key(AddressKey::SelectAll)?;
         if !self.insert_address_text("javascript:alert(1)")?
             || self.submit_address_navigation()?.is_some()
             || !self.address_cursor.is_some_and(|cursor| cursor.invalid)
@@ -7258,7 +7262,7 @@ impl NativeShell {
                                     && !self.presented_chrome.as_ref().is_some_and(|frame| {
                                         !frame.editing
                                             && !frame.loading
-                                            && !frame.failed
+                                            && frame.failure_status.is_none()
                                             && Some(frame.address.as_str())
                                                 == self.http_smoke_location.as_deref()
                                     })
@@ -7406,7 +7410,7 @@ impl NativeShell {
                                 if !failed_startup
                                     || self.presented_document.is_some()
                                     || !self.presented_chrome.as_ref().is_some_and(|frame| {
-                                        frame.failed
+                                        frame.failure_status == Some("Unsupported content")
                                             && !frame.loading
                                             && frame.address == START_LOCATION
                                     })
