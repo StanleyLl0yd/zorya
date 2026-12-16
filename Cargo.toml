@@ -1,6 +1,6 @@
 [package]
 name = "zorya"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "Apache-2.0"
 authors = ["Stanley Lloyd", "Zorya Project Contributors"]
@@ -11,13 +11,13 @@ publish = false
 
 [dependencies]
 png = { version = "0.17", default-features = false }
-rarog-compositor = { git = "https://github.com/StanleyLl0yd/rarog", rev = "95fe273552e5b54d69e3371056849581bf3606a6" }
-rarog-engine = { git = "https://github.com/StanleyLl0yd/rarog", rev = "95fe273552e5b54d69e3371056849581bf3606a6" }
-rarog-fetch = { git = "https://github.com/StanleyLl0yd/rarog", rev = "95fe273552e5b54d69e3371056849581bf3606a6" }
-rarog-host = { git = "https://github.com/StanleyLl0yd/rarog", rev = "95fe273552e5b54d69e3371056849581bf3606a6" }
-rarog-resources = { git = "https://github.com/StanleyLl0yd/rarog", rev = "95fe273552e5b54d69e3371056849581bf3606a6" }
-rarog-types = { git = "https://github.com/StanleyLl0yd/rarog", rev = "95fe273552e5b54d69e3371056849581bf3606a6" }
-rarog-url = { git = "https://github.com/StanleyLl0yd/rarog", rev = "95fe273552e5b54d69e3371056849581bf3606a6" }
+rarog-compositor = { git = "https://github.com/StanleyLl0yd/rarog", rev = "070bd56a2d01fa252cbd03414b3e7b320e3a8bdc" }
+rarog-engine = { git = "https://github.com/StanleyLl0yd/rarog", rev = "070bd56a2d01fa252cbd03414b3e7b320e3a8bdc" }
+rarog-fetch = { git = "https://github.com/StanleyLl0yd/rarog", rev = "070bd56a2d01fa252cbd03414b3e7b320e3a8bdc" }
+rarog-host = { git = "https://github.com/StanleyLl0yd/rarog", rev = "070bd56a2d01fa252cbd03414b3e7b320e3a8bdc" }
+rarog-resources = { git = "https://github.com/StanleyLl0yd/rarog", rev = "070bd56a2d01fa252cbd03414b3e7b320e3a8bdc" }
+rarog-types = { git = "https://github.com/StanleyLl0yd/rarog", rev = "070bd56a2d01fa252cbd03414b3e7b320e3a8bdc" }
+rarog-url = { git = "https://github.com/StanleyLl0yd/rarog", rev = "070bd56a2d01fa252cbd03414b3e7b320e3a8bdc" }
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls"] }
 tokio = { version = "=1.54.2", default-features = false, features = ["net", "rt", "sync", "time"] }
 
@@ -25,8 +25,8 @@ tokio = { version = "=1.54.2", default-features = false, features = ["net", "rt"
 font-kit = { version = "=0.14.3", default-features = false, features = ["source"] }
 pathfinder_geometry = { version = "=0.5.1", default-features = false }
 pollster = { version = "=1.0.3", default-features = false }
-rarog-compositor-wgpu = { git = "https://github.com/StanleyLl0yd/rarog", rev = "95fe273552e5b54d69e3371056849581bf3606a6" }
-rarog-platform-windows = { git = "https://github.com/StanleyLl0yd/rarog", rev = "95fe273552e5b54d69e3371056849581bf3606a6" }
+rarog-compositor-wgpu = { git = "https://github.com/StanleyLl0yd/rarog", rev = "070bd56a2d01fa252cbd03414b3e7b320e3a8bdc" }
+rarog-platform-windows = { git = "https://github.com/StanleyLl0yd/rarog", rev = "070bd56a2d01fa252cbd03414b3e7b320e3a8bdc" }
 wgpu = { version = "=31.0.1", default-features = false, features = ["std", "wgsl", "dx12"] }
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06"] }
 

@@ -11,11 +11,16 @@ updates:
       prefix: deps
     ignore:
       - dependency-name: "rarog-compositor"
-      - dependency-name: "rarog-engine"
-      - dependency-name: "rarog-types"
       - dependency-name: "rarog-compositor-wgpu"
+      - dependency-name: "rarog-engine"
+      - dependency-name: "rarog-fetch"
+      - dependency-name: "rarog-host"
       - dependency-name: "rarog-platform-windows"
+      - dependency-name: "rarog-resources"
+      - dependency-name: "rarog-types"
+      - dependency-name: "rarog-url"
       - dependency-name: "pollster"
+      - dependency-name: "wgpu"
       - dependency-name: "winit"
       - dependency-name: "png"
         versions:
