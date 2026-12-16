@@ -121,6 +121,31 @@ impl NavigationFailure {
     pub fn message(&self) -> &str {
         &self.message
     }
+
+    #[cfg(any(target_os = "windows", test))]
+    pub(crate) fn chrome_status(&self) -> &'static str {
+        match self.message.as_str() {
+            "Network navigation failed: Network" => "Network error",
+            "Network navigation failed: Policy" | "Document navigation failed: FetchPolicy" => {
+                "Network policy"
+            }
+            "Network navigation failed: ResponseBodyLimitExceeded"
+            | "Document navigation failed: DocumentSourceLimitExceeded" => "Document too large",
+            "Network navigation failed: HeaderCountLimitExceeded"
+            | "Network navigation failed: HeaderBytesLimitExceeded" => "Header limit",
+            "Document navigation failed: UnsupportedEncoding" => "Unsupported encoding",
+            "Document navigation failed: InvalidDocumentEncoding" => "Invalid encoding",
+            "Document navigation failed: UnsupportedContentType" => "Unsupported content",
+            "Document navigation failed: RedirectUnsupported"
+            | "Document navigation failed: RedirectBlocked" => "Redirect blocked",
+            "Document navigation failed: InvalidRedirectLocation" => "Invalid redirect",
+            "Document navigation failed: RedirectLoop"
+            | "Document navigation failed: RedirectLimitExceeded" => "Redirect limit",
+            "Document navigation failed: NoDocumentResponse"
+            | "Document navigation failed: InformationalResponse" => "No document",
+            _ => "Navigation failed",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

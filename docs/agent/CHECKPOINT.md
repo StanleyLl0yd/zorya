@@ -1,6 +1,24 @@
 # Development checkpoint — 2026-12-16
 
-## 0.3.0 publication remediation
+## Public navigation remediation (active)
+
+- Ordinary 0.3.0 published at exact 63a1e2eef99d17d28c784c1408b466aa6189d5b9;
+  publication run49782401665 SUCCESS, immutable tag retained.
+- Physical public browsing FAILED: owner screenshot retained Start/about:blank
+  with Navigation failed. Issue #256 and ledger #225 comment7770723821.
+  Do not infer transport vs engine cause or claim physical acceptance.
+- Protected signed main 6b1e3ce84288c94d9b479eaea07f6f029e31c828 (#254),
+  Rarog8c6b12cb4fb99e8e35204bc166719571fe20335d; CI49787200615,
+  Security49787200395, CodeQL49787200552, RC49787200444 all SUCCESS.
+- #255 bookmark polish draft retained, CI format failed; defer integration
+  during navigation remediation. No competing source changes needed.
+- Current slice: safe allowlisted navigation failure categories, failed-target
+  edit/retry with committed address and origin unchanged, portable and native
+  regression, public HTTPS workflow triggers on navigation changes.
+  Exact CI/Security/CodeQL/Dependency Review/RC and external observations
+  required; physical diagnosis outstanding. No dependency or upstream writes.
+
+## Historical 0.3.0 publication remediation
 
 Live qualification ledger: [#225](https://github.com/StanleyLl0yd/zorya/issues/225).
 Owner authorizes ordinary 0.3.0 publication before physical acceptance, which

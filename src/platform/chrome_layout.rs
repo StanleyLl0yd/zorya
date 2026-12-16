@@ -901,7 +901,7 @@ pub(crate) struct ChromeFrame {
     pub(crate) caret: Option<usize>,
     pub(crate) invalid: bool,
     pub(crate) loading: bool,
-    pub(crate) failed: bool,
+    pub(crate) failure_status: Option<&'static str>,
 }
 
 pub(crate) fn home_available(window: &BrowserWindow) -> bool {
@@ -1345,9 +1345,10 @@ impl ChromeFrame {
             caret,
             invalid: cursor.is_some_and(|cursor| cursor.invalid),
             loading: snapshot.is_loading(),
-            failed: window
+            failure_status: window
                 .active_tab()
-                .is_some_and(|tab| tab.navigation().last_failure().is_some()),
+                .and_then(|tab| tab.navigation().last_failure())
+                .map(crate::NavigationFailure::chrome_status),
         })
     }
 

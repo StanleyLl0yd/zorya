@@ -46,6 +46,10 @@ After the 0.2.0 release boundary, integrate a reviewed, merged and independently
 
 The first interactive slice (#245) routes supported same-origin painted links through the normal browser navigation lifecycle, with deterministic authority/cancellation tests and Windows loopback debug/release coverage. It does not enable generic resource, script, form or external-protocol capabilities. Bounded engine-supported redirect exchanges (#247) are integrated. Committed tab titles and linked UTF-8 CSS (#249), and bounded static PNG document images (#250) are integrated through Rarog, without enabling scripts or other image codecs. The integrated 0.3.0 candidate combines the reviewed compatible dependency refresh, Rarog document-mode compatibility and updated release notes. Complete the full audit and exact qualification before publication; for 0.3.0 the owner explicitly authorized physical acceptance afterward. The release publication workflow must preserve all automated gates.
 
+### Immediate remediation after 0.3.0
+
+Physical public navigation failed in 0.3.0 ([#256](https://github.com/StanleyLl0yd/zorya/issues/256)). Prioritize actual external navigation and exact failure diagnosis over library polish. Preserve the committed page on failure, display safe categories, and permit explicit retry of the failed target. Require representative public HTTPS and physical Windows evidence before declaring remediation complete. The immutable 0.3.0 tag remains unchanged.
+
 ### Ordinary browsing scenarios
 
 Verify a declared set of ordinary browsing scenarios: complete basic chrome, interactive pages,
