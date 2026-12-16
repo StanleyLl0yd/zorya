@@ -1,0 +1,54 @@
+name: Diagnose exact release gate history
+
+on:
+  push:
+    branches: [diagnostic/release-gate-history]
+    paths:
+      - ".github/workflows/diagnostic-release-gates.yml"
+
+permissions: {}
+
+jobs:
+  evidence:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify supply chain policy
+        run: python scripts/verify_ci_supply_chain.py
+      - name: Execute exact candidate gate query against qualified main
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $mainSha = "ec3d846a24b8d0ea67ec2e40d84a36380258e942"
+          # Query the repository by exact commit, not the latest successful runs of each workflow.
+          $history = gh api -H "Accept: application/vnd.github+json" --paginate --slurp "/repos/$env:GITHUB_REPOSITORY/actions/runs?head_sha=$mainSha&per_page=100"
+          if ($LASTEXITCODE -ne 0) {
+            throw "failed to inspect workflow history for main commit $mainSha"
+          }
+          $pages = ($history -join "`n") | ConvertFrom-Json -ErrorAction Stop
+          $runs = @($pages | ForEach-Object { $_.workflow_runs })
+          foreach ($workflow in @("ci.yml", "release-candidate.yml", "security.yml", "codeql.yml")) {
+            $match = @(
+              $runs | Where-Object {
+                $_.path -ceq ".github/workflows/$workflow" -and
+                $_.head_branch -ceq "main" -and
+                $_.event -ceq "push" -and
+                ([string]$_.head_sha).ToLowerInvariant() -ceq $mainSha -and
+                $_.status -ceq "completed" -and
+                $_.conclusion -ceq "success"
+              }
+            )
+            if ($match.Count -eq 0) {
+              throw "no successful $workflow push run exists for main commit $mainSha"
+            }
+            Write-Output "release-gate $workflow verified: $($match[0].id)"
+          }
+          Write-Output "all exact release gates located"
