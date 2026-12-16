@@ -1483,8 +1483,14 @@ mod tests {
                 "Document navigation failed: UnsupportedEncoding",
                 "Unsupported encoding",
             ),
-            ("Document navigation failed: RedirectBlocked", "Redirect blocked"),
-            ("Network navigation failed: Network secret", "Navigation failed"),
+            (
+                "Document navigation failed: RedirectBlocked",
+                "Redirect blocked",
+            ),
+            (
+                "Network navigation failed: Network secret",
+                "Navigation failed",
+            ),
         ] {
             let failed = app
                 .begin_navigation(window, tab, target)
@@ -1498,7 +1504,12 @@ mod tests {
                 state.active_committed_location(),
                 Some("https://first.example/")
             );
-            let failure = state.active_tab().unwrap().navigation().last_failure().unwrap();
+            let failure = state
+                .active_tab()
+                .unwrap()
+                .navigation()
+                .last_failure()
+                .unwrap();
             assert_eq!(failure.chrome_status(), expected);
             app.begin_address_bar_edit(window).unwrap();
             assert_eq!(app.window(window).unwrap().address_bar_text(), target);
