@@ -2211,6 +2211,18 @@ mod tests {
                     "text/css; charset=utf-8",
                     b"#CARD.Ready{display:block;width:100px;height:40px;background:#00ff00}".to_vec(),
                 ),
+                Some("attribute-links") => (
+                    "text/html; charset=utf-8",
+                    b"<!doctype html><head><link rel='stylesheet' href='/attribute-links.css'></head><body style='margin:0'><div hidden><a href='/ignored' style='display:block;width:100px;height:20px;background:#ff0000'>Hidden</a></div><a rel='TAG alternate' href='/target' style='display:block;width:100px;height:20px'>Target</a></body>".to_vec(),
+                ),
+                Some("attribute-links-no-match") => (
+                    "text/html; charset=utf-8",
+                    b"<!doctype html><head><link rel='stylesheet' href='/attribute-links.css'></head><body style='margin:0'><div hidden><a href='/ignored' style='display:block;width:100px;height:20px;background:#ff0000'>Hidden</a></div><a rel='TAGGER alternate' href='/target' style='display:block;width:100px;height:20px'>Target</a></body>".to_vec(),
+                ),
+                Some("attribute-links.css") => (
+                    "text/css; charset=utf-8",
+                    b"[REL~=tag i][href^='/tar'][href$='get']{background:#00ff00}".to_vec(),
+                ),
                 Some("title") => (
                     "text/html; charset=utf-8",
                     "<head><title>  Zorya &amp; Рарог </title></head><body>Document</body>".as_bytes().to_vec(),
@@ -2943,6 +2955,72 @@ mod tests {
             previous = Some(document);
         }
         assert_eq!(stats.lock().unwrap().starts, 6);
+    }
+
+    #[test]
+    fn linked_attribute_selectors_and_hidden_links_use_rarog_paint() {
+        let tab = initial_tab();
+        let (mut host, stats) = engine_host_with_fixture(None);
+        host.create_view(tab).unwrap();
+        let mut previous = None;
+        let has_color =
+            |pixels: &[u8], color: [u8; 4]| pixels.chunks_exact(4).any(|pixel| pixel == color);
+
+        for (path, expected_green) in [
+            ("attribute-links", true),
+            ("attribute-links-no-match", false),
+        ] {
+            let location = format!("https://same.example/{path}");
+            let request = host.begin_navigation(tab, &location).unwrap().unwrap();
+            assert!(matches!(
+                host.poll_navigation(request).unwrap(),
+                EngineNavigationPoll::Committed { .. }
+            ));
+            let document = host.committed_document_authority(tab).unwrap().unwrap();
+            assert_ne!(previous, Some(document));
+            let frame = host.begin_frame(tab).unwrap().unwrap();
+            let before = host
+                .render_frame(frame, Viewport::new(240, 96))
+                .unwrap()
+                .inner
+                .framebuffer
+                .to_rgba8();
+            host.complete_frame(frame).unwrap();
+            assert!(!has_color(&before, [255, 0, 0, 255]));
+            assert!(!has_color(&before, [0, 255, 0, 255]));
+            assert!(host.has_pending_document_resources());
+            assert_eq!(host.poll_document_resources().unwrap(), None);
+            assert_eq!(
+                host.poll_document_resources().unwrap(),
+                Some((document, rarog_engine::RequestDestination::Style))
+            );
+            let frame = host.begin_frame(tab).unwrap().unwrap();
+            let after = host
+                .render_frame(frame, Viewport::new(240, 96))
+                .unwrap()
+                .inner
+                .framebuffer
+                .to_rgba8();
+            host.complete_frame(frame).unwrap();
+            assert!(!has_color(&after, [255, 0, 0, 255]));
+            assert_eq!(has_color(&after, [0, 255, 0, 255]), expected_green);
+            let point = rarog_types::Point { x: 10.0, y: 10.0 };
+            let prepared = host
+                .prepare_painted_link_navigation(document, point)
+                .unwrap()
+                .expect("visible painted link");
+            assert_eq!(prepared.location(), "https://same.example/target");
+            assert_eq!(prepared.authority(), document);
+            assert!(host.discard_prepared_link_navigation(prepared).unwrap());
+            assert_eq!(
+                host.committed_document_authority(tab).unwrap(),
+                Some(document)
+            );
+            assert_eq!(host.host.active_navigation_contexts(), 1);
+            assert!(!host.has_pending_document_resources());
+            previous = Some(document);
+        }
+        assert_eq!(stats.lock().unwrap().starts, 4);
     }
 
     #[test]
