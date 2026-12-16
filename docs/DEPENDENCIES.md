@@ -8,7 +8,7 @@ https://github.com/StanleyLl0yd/rarog
 
 The dependency is pinned to exact commit:
 
-`070bd56a2d01fa252cbd03414b3e7b320e3a8bdc`
+`8c6b12cb4fb99e8e35204bc166719571fe20335d`
 
 `rarog-compositor`, `rarog-engine`, `rarog-fetch`, `rarog-host`, `rarog-resources`, `rarog-types`, and `rarog-url` are portable integration dependencies. On Windows, Zorya additionally uses `rarog-compositor-wgpu` and `rarog-platform-windows` for the public GPU/presentation boundary. Every Rarog crate uses the same exact revision.
 
@@ -67,6 +67,12 @@ The subsequent Windows diagnostic 49613421040 resolved all 376 packages and reta
 ### HTML document compatibility candidate
 
 Rarog #371 preserves the HTML tree builder's document mode and uses ASCII case-insensitive ID and class matching only in full quirks mode. Exact upstream revision `070bd56a2d01fa252cbd03414b3e7b320e3a8bdc` passed all six independent workflows (CI 49595959505, Security 49595959621, Security Audit 49595959495, Full Audit 49595959487, CodeQL 49595959493, Selected WPT 49595993578). No upstream manifest or lockfile changes. The combined candidate substitutes the new revision in all nine direct pins (including PNG's rarog-resources edge) and all 29 resolved Rarog source identities of the Cargo-generated compatible registry graph. It retains the full #250 candidate tree and reconciles the one new root dependency edge. The combined lock was validated by Cargo in run 49627667961 and #250 is integrated into signed main `a02f9176c2be89638f795c69e273a6105100ca7d`. The root-only 0.3.0 version edit passed locked metadata and fetch validation in run 49649953546. Require reviewed final license evidence and all native gates before integration. The linked stylesheet fixture exercises legacy, standards and legacy replacement on one View, with actual paint and committed-context checks; it does not duplicate selector semantics in the browser.
+
+### Next HTML/CSS compatibility candidate
+
+The post-0.3.0 candidate advances all nine direct pins and 29 resolved Rarog source identities to signed upstream `8c6b12cb4fb99e8e35204bc166719571fe20335d` (PRs #373 and #374; all six independent upstream workflows PASS: CI 49732438373, Security 49732438269, CodeQL 49732438498, Security Audit 49732438407, Full Audit 49732437910, Selected WPT 49732458383). Upstream comparison has no manifest, lock or license-text change. Rarog implements attribute operators, HTML case rules, HTML-scoped hidden rendering and hidden form control behavior. Zorya only integrates the pin and adds linked-CSS paint/hidden-link hit-testing regression; no general form/input or new Web authority is enabled.
+
+The candidate lock substitutes the exact Git source revision and leaves all other package/version/checksum/edge records unchanged. Actual locked Cargo validation is still required. Independently substituted the 234 old-revision occurrences in the previously verified canonical Windows TSV (29 Rarog package rows and 88 evidence rows, source revision appears twice per row); projected 262/514 digest `a145ee796181278d63f9f590611caca6fa87df5a79ae0f6b889650c8285ac364`. Require exact RC confirmation against this projected baseline before integration. Do not merge this branch into main before 0.3.0 publication; reconcile the actual protected base afterward.
 
 ### Upgrade procedure
 
